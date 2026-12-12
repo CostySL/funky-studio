@@ -1,0 +1,1 @@
+Fluent Emoji animated (c) Microsoft, MIT License. Animated webp via @lobehub/fluent-emoji-anim-2/-3 (MIT).

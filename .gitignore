@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-electron/
+release/
+installer-out/
+installer-work/
+vendor/
+data/
+projects/
+sounds/
+exports/
+recordings/
+kokoro-runtime/node_modules/
+vid-editor/
+.smoke/
+*.log

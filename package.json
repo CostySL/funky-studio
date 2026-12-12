@@ -1,0 +1,35 @@
+{
+  "name": "vid-editor",
+  "version": "0.11.0",
+  "private": true,
+  "description": "Local video editor for Windows",
+  "main": "dist-electron/electron/main.js",
+  "scripts": {
+    "dev": "node scripts/prepare-kokoro.js && npm run build:electron && concurrently -k -n vite,app \"vite\" \"wait-on tcp:127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build": "npm run build:electron && tsc -p tsconfig.json && vite build",
+    "start": "node scripts/prepare-kokoro.js && npm run build && electron .",
+    "typecheck": "tsc -p tsconfig.electron.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "test": "npm run build:electron && node test/recommend.test.js && node test/media.test.js && node test/timeline.test.js && node test/captions.test.js && node test/paths.test.js && node test/features.test.js && node test/tts.test.js && node test/recording.test.js",
+    "prepare:voices": "node scripts/prepare-kokoro.js",
+    "installer": "node scripts/make-installer.js",
+    "package": "npm run build && node scripts/prepare-kokoro.js && node scripts/package.js"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.3.6",
+    "@types/node": "^20.17.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "electron": "^33.2.0",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "wait-on": "^8.0.1"
+  }
+}
