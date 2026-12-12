@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RecInfo, RecTestResult, RecWindow, Settings } from '../../shared/types';
 import {
-  IDLE_STATE, REC_FPS, REC_HEIGHTS, REC_BRIGHT, REC_LEVELS, RecAudio, RecKeys, RecMode, RecState, RecordingSettings, acceleratorFrom, acceleratorText, isTypingKey,
+  IDLE_STATE, REC_FPS, REC_HEIGHTS, REC_NATIVE, REC_BRIGHT, REC_LEVELS, RecAudio, RecKeys, RecMode, RecState, RecordingSettings, acceleratorFrom, acceleratorText, isTypingKey,
   allowedFps, allowedHeights, estimateSize, minutesLeft, outputSize, recommendRec, resolutionLabel, sizeText, timerText, validAccelerator,
 } from '../../shared/recording';
 import { formatBytes } from '../format';
@@ -97,7 +97,7 @@ export default function RecordingView({ settings, onSave }: Props) {
   const src = rec.mode === 'window' && win ? { w: win.w, h: win.h } : rec.mode === 'region' && rec.region ? { w: rec.region.w, h: rec.region.h } : display ? { w: display.w, h: display.h } : { w: 1920, h: 1080 };
   const nativeH = display?.h ?? 1080;
   const okH = allowedHeights(nativeH), okFps = allowedFps(display?.hz ?? 60);
-  const heightShown = okH.includes(rec.height) ? rec.height : okH[okH.length - 1];
+  const heightShown = rec.height === REC_NATIVE ? REC_NATIVE : okH.includes(rec.height) ? rec.height : okH[okH.length - 1];
   const fpsShown = okFps.includes(rec.fps) ? rec.fps : okFps[okFps.length - 1];
   const size = outputSize(src.w, src.h, heightShown);
   const hevcOn = rec.codec === 'h265' && !!info?.hardwareEncoder;
@@ -196,6 +196,7 @@ export default function RecordingView({ settings, onSave }: Props) {
         )}
         <div className="opt-label">Resolution</div>
         <div className="chips">
+          <button className={`chip-btn ${heightShown === REC_NATIVE ? 'active' : ''}`} title="Your screen's own size, with no scaling. Sharpest, and the lightest on your graphics card." onClick={() => set({ height: REC_NATIVE })}>Native{src.w ? ` ${src.w}×${src.h}` : ''}</button>
           {REC_HEIGHTS.map(h => {
             const ok = okH.includes(h);
             return <button key={h} className={`chip-btn ${heightShown === h ? 'active' : ''}`} disabled={!ok} title={ok ? '' : `Your screen is ${nativeH}p, higher would only stretch it`} onClick={() => set({ height: h })}>{h === 2160 ? '4K' : `${h}p`}</button>;

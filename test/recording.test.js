@@ -172,4 +172,15 @@ ok(Math.abs(R.bitrateMbps(2304, 1440, 240, 'high', true) / R.bitrateMbps(2304, 1
   ok(R.recEncoderArgs('h264_nvenc', 50, 240, false, { final: true }).includes('p5') && R.recEncoderArgs('h264_nvenc', 50, 240, false, { final: true }).includes('-spatial_aq') && !R.recEncoderArgs('h264_nvenc', 50, 240).includes('-spatial_aq'), 'the second (brightening) pass uses the sharper mode; live recording never uses spatial AQ');
   { const sf = R.recEncoderArgs('h264_nvenc', 50, 240, false, { safe: true }).join(' '); ok(sf.includes('p4') && !sf.includes('-bf') && !sf.includes('-spatial_aq'), 'plain encoder settings drop every extra'); }
 }
+
+// ---- native size and the graphics-card routes
+ok(R.sanitizeRecording({ height: 0 }, 'X').height === 0 && R.sanitizeRecording({ height: 7 }, 'X').height === 1080, 'Native (0) is a valid size setting');
+ok(R.outputSize(2560, 1600, 0).w === 2560 && R.outputSize(2560, 1600, 0).h === 1600 && R.outputSize(2560, 1600, 1440).w === 2304, 'Native keeps the screen size; other sizes still scale');
+{
+  const J = (o = {}) => ({ backend: 'ddagrab', outputIdx: 0, display: { x: 0, y: 0, w: 2560, h: 1600 }, rect: null, fps: 144, cursor: true, outW: 2304, outH: 1440, mbps: 60, encoder: 'h264_nvenc', out: 'o.mp4', gpu: true, ...o });
+  ok(R.captureInput(J()).filter === 'scale_d3d11=width=2304:height=1440:format=nv12', 'graphics-card route resizes when asked for a smaller size');
+  ok(R.captureInput(J({ outW: 2560, outH: 1600 })).filter === 'scale_d3d11=format=nv12', 'Native only converts, never resizes');
+  const raw = R.captureArgs(J({ outW: 2560, outH: 1600, raw: true }));
+  ok(!raw.includes('-vf') && raw.includes('h264_nvenc') && !raw.includes('-pix_fmt'), 'the simplest route has no filter at all');
+}
 console.log('recording tests passed');

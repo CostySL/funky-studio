@@ -37,6 +37,7 @@ export interface RecordingSettings {
 }
 
 export const REC_FPS = [30, 60, 144, 240, 360];
+export const REC_NATIVE = 0;   // height setting meaning "the screen's own size, no scaling"
 export const REC_HEIGHTS = [720, 1080, 1440, 2160];
 export const REC_LEVELS: { v: RecLevel; label: string; hint: string }[] = [
   { v: 'standard', label: 'Standard', hint: 'Smallest files. Fine for most clips.' },
@@ -68,7 +69,7 @@ export function sanitizeRecording(raw: unknown, dir: string): RecordingSettings 
     windowTitle: typeof r.windowTitle === 'string' ? r.windowTitle : '',
     region: reg && [reg.display, reg.x, reg.y, reg.w, reg.h].every(n => typeof n === 'number' && Number.isFinite(n)) && reg.w >= 16 && reg.h >= 16 ? { display: reg.display, x: reg.x, y: reg.y, w: reg.w, h: reg.h } : null,
     fps: REC_FPS.includes(r.fps as number) ? (r.fps as number) : d.fps,
-    height: REC_HEIGHTS.includes(r.height as number) ? (r.height as number) : d.height,
+    height: r.height === REC_NATIVE || REC_HEIGHTS.includes(r.height as number) ? (r.height as number) : d.height,
     level: (['standard', 'high', 'veryhigh'] as const).includes(r.level as RecLevel) ? (r.level as RecLevel) : d.level,
     codec: r.codec === 'h265' ? 'h265' : 'h264',
     brightness: (['off', 'low', 'medium', 'high'] as const).includes(r.brightness as RecBright) ? (r.brightness as RecBright) : d.brightness,
@@ -151,6 +152,7 @@ const even = (n: number): number => Math.max(2, Math.round(n / 2) * 2);
 
 /** Output picture size: scale down to the chosen height, never up, keep the shape. */
 export function outputSize(srcW: number, srcH: number, targetH: number): { w: number; h: number } {
+  if (targetH === REC_NATIVE) return { w: even(srcW), h: even(srcH) };
   const s = srcH > targetH ? targetH / srcH : 1;
   return { w: even(srcW * s), h: even(srcH * s) };
 }
@@ -275,6 +277,7 @@ export interface CaptureJob {
   out: string;
   fmt8?: boolean;               // ask Windows for ordinary 8-bit colour (otherwise it may hand over linear 16-bit, which turns dark)
   hevc?: boolean;               // H.265 instead of H.264 (graphics-card encoders)
+  raw?: boolean;                // graphics-card frames go straight to the encoder, no resize or conversion step
   safe?: boolean;               // plainest encoder settings (used when the first start-up failed)
   bright?: number;              // gamma boost (1 = none); applied here on the normal path, afterwards on the graphics-card path
   gpu?: boolean;                // resize and convert on the graphics card (ddagrab + scale_d3d11 + hardware encoder)
@@ -293,11 +296,12 @@ export function captureInput(j: CaptureJob): { input: string[]; filter: string }
     };
   }
   const gpuPath = !!j.gpu && j.backend === 'ddagrab';
+  const same = j.outW === (j.rect?.w ?? j.display.w) && j.outH === (j.rect?.h ?? j.display.h);
   const crop = j.rect ? `:video_size=${j.rect.w}x${j.rect.h}:offset_x=${j.rect.x}:offset_y=${j.rect.y}` : '';
   const sw = j.rect?.w ?? j.display.w, sh = j.rect?.h ?? j.display.h;
   return {
     input: ['-f', 'lavfi', '-i', `ddagrab=output_idx=${j.outputIdx}:framerate=${j.fps}:draw_mouse=${j.cursor ? 1 : 0}${j.fmt8 ? ':output_fmt=8bit' : ''}${crop}`],
-    filter: gpuPath ? `scale_d3d11=width=${j.outW}:height=${j.outH}:format=nv12` : `hwdownload,format=bgra${scale(sw, sh)},format=yuv420p${bf}`,
+    filter: gpuPath ? (j.raw ? '' : same ? 'scale_d3d11=format=nv12' : `scale_d3d11=width=${j.outW}:height=${j.outH}:format=nv12`) : `hwdownload,format=bgra${scale(sw, sh)},format=yuv420p${bf}`,
   };
 }
 
@@ -307,7 +311,7 @@ export function captureArgs(j: CaptureJob, override?: { input: string[]; filter:
   return [
     '-hide_banner', '-y', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
     ...c.input,
-    '-vf', c.filter,
+    ...(c.filter ? ['-vf', c.filter] : []),
     ...recEncoderArgs(j.encoder, j.mbps, j.fps, !!j.gpu && j.backend === 'ddagrab' && !override, { hevc: j.hevc, safe: j.safe }),
     '-r', String(j.fps), '-fps_mode', 'cfr',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
