@@ -73,6 +73,11 @@ ok(dr.includes('video_size=300x200:offset_x=10:offset_y=20') && dr.includes('dra
 ok(R.captureArgs({ ...job('o.mp4'), backend: 'gdigrab', display: { x: 100, y: 0, w: 1280, h: 720 } }).join(' ').includes('-offset_x 100'), 'gdigrab fallback offsets by the monitor position');
 ok(R.captureArgs({ ...job('o.mp4'), encoder: 'h264_nvenc' }).join(' ').includes('h264_nvenc') && R.captureArgs({ ...job('o.mp4'), encoder: 'h264_amf' }).join(' ').includes('h264_amf'), 'NVIDIA and AMD encoders are used when chosen');
 
+const gpuJob = { ...job('o.mp4'), gpu: true, encoder: 'h264_nvenc', outW: 1152, outH: 720 };
+const gp = R.captureArgs(gpuJob).join(' ');
+ok(gp.includes('ddagrab=output_idx=0') && gp.includes('scale_d3d11=width=1152:height=720:format=nv12') && !gp.includes('hwdownload') && !gp.includes('-pix_fmt'), 'graphics-card path resizes on the card, never copies full frames to the processor');
+ok(R.captureArgs({ ...gpuJob, backend: 'gdigrab' }).join(' ').includes('gdigrab') && R.captureArgs({ ...gpuJob, gpu: false }).join(' ').includes('hwdownload'), 'the old path and gdigrab are still available as fallbacks');
+
 const piece = (name, secs, tone) => {
   const v = path.join(dir, name + '.mp4'), a = path.join(dir, name + '.webm'), m = path.join(dir, name + '-m.mp4');
   const test = { input: ['-f', 'lavfi', '-i', `testsrc2=s=1280x720:r=30:d=${secs}`], filter: 'scale=640:360,format=yuv420p' };   // stand-in for ddagrab

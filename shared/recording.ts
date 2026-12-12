@@ -199,11 +199,13 @@ export function nextRecordingNumber(names: string[]): number {
 
 const f = (n: number): string => (Math.round(n * 1000) / 1000).toString();
 
-export function recEncoderArgs(enc: EncoderId, mbps: number, fps: number): string[] {
+/** hwFrames: the picture is still on the graphics card (d3d11), so no pixel format may be forced. */
+export function recEncoderArgs(enc: EncoderId, mbps: number, fps: number, hwFrames = false): string[] {
   const b = `${f(mbps)}M`, mr = `${f(mbps * 1.5)}M`, buf = `${f(mbps * 2)}M`, g = String(Math.max(2, Math.round(fps * 2)));
+  const px = hwFrames ? [] : ['-pix_fmt', 'yuv420p'];
   switch (enc) {
-    case 'h264_nvenc': return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', '-pix_fmt', 'yuv420p'];
-    case 'h264_amf': return ['-c:v', 'h264_amf', '-quality', 'balanced', '-rc', 'vbr_peak', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', '-pix_fmt', 'yuv420p'];
+    case 'h264_nvenc': return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
+    case 'h264_amf': return ['-c:v', 'h264_amf', '-quality', 'balanced', '-rc', 'vbr_peak', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
     default: return ['-c:v', 'libx264', '-preset', 'veryfast', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', '-pix_fmt', 'yuv420p'];
   }
 }
@@ -221,6 +223,7 @@ export interface CaptureJob {
   mbps: number;
   encoder: EncoderId;
   out: string;
+  gpu?: boolean;                // resize and convert on the graphics card (ddagrab + scale_d3d11 + hardware encoder)
 }
 
 /** Just the part that reads the screen. Tests swap this for a test picture and keep the rest. */
@@ -233,11 +236,12 @@ export function captureInput(j: CaptureJob): { input: string[]; filter: string }
       filter: `format=bgra${scale(r.w, r.h)},format=yuv420p`,
     };
   }
+  const gpuPath = !!j.gpu && j.backend === 'ddagrab';
   const crop = j.rect ? `:video_size=${j.rect.w}x${j.rect.h}:offset_x=${j.rect.x}:offset_y=${j.rect.y}` : '';
   const sw = j.rect?.w ?? j.display.w, sh = j.rect?.h ?? j.display.h;
   return {
     input: ['-f', 'lavfi', '-i', `ddagrab=output_idx=${j.outputIdx}:framerate=${j.fps}:draw_mouse=${j.cursor ? 1 : 0}${crop}`],
-    filter: `hwdownload,format=bgra${scale(sw, sh)},format=yuv420p`,
+    filter: gpuPath ? `scale_d3d11=width=${j.outW}:height=${j.outH}:format=nv12` : `hwdownload,format=bgra${scale(sw, sh)},format=yuv420p`,
   };
 }
 
@@ -248,7 +252,7 @@ export function captureArgs(j: CaptureJob, override?: { input: string[]; filter:
     '-hide_banner', '-y', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
     ...c.input,
     '-vf', c.filter,
-    ...recEncoderArgs(j.encoder, j.mbps, j.fps),
+    ...recEncoderArgs(j.encoder, j.mbps, j.fps, !!j.gpu && j.backend === 'ddagrab' && !override),
     '-r', String(j.fps), '-fps_mode', 'cfr',
     '-an', '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
     j.out,
