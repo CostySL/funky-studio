@@ -157,7 +157,7 @@ export default function RecordingView({ settings, onSave }: Props) {
 
       <section className="card">
         <div className="card-head"><h2>What to record</h2></div>
-        <div className="seg">{MODES.map(m => <button key={m.v} className={rec.mode === m.v ? 'active' : ''} onClick={() => set({ mode: m.v })}>{m.label}</button>)}</div>
+        <div className="seg rec-seg">{MODES.map(m => <button key={m.v} className={rec.mode === m.v ? 'on' : ''} onClick={() => set({ mode: m.v })}>{m.label}</button>)}</div>
         {(rec.mode === 'screen' || rec.mode === 'region') && info && (
           <div className="row sub">
             <div className="row-text"><div className="row-title">{rec.mode === 'screen' ? 'Screen' : 'Draw on screen'}</div><div className="muted small">{info.displays.length > 1 ? 'Pick which monitor.' : 'One monitor found.'}</div></div>
@@ -205,7 +205,7 @@ export default function RecordingView({ settings, onSave }: Props) {
           })}
         </div>
         <div className="opt-label">Quality</div>
-        <div className="seg">{REC_LEVELS.map(l => <button key={l.v} className={rec.level === l.v ? 'active' : ''} title={l.hint} onClick={() => set({ level: l.v })}>{l.label}</button>)}</div>
+        <div className="seg rec-seg">{REC_LEVELS.map(l => <button key={l.v} className={rec.level === l.v ? 'on' : ''} title={l.hint} onClick={() => set({ level: l.v })}>{l.label}</button>)}</div>
         <div className="estimate">
           <div><b>{size.w}×{size.h}</b> at {fpsShown} fps · about {est.mbps} Mbit/s</div>
           <div>{sizeText(est)}</div>

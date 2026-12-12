@@ -60,13 +60,16 @@ const phase = (): RecState['phase'] => state.phase;   // read fresh: state chang
 
 // ---------- screens ----------
 
+/** Windows can report a screen one pixel too big (2561 instead of 2560); pixel sizes are made even. */
+const evenPx = (n: number): number => Math.max(2, Math.floor(n / 2) * 2);
+
 export function listDisplays(): DisplayInfo[] {
   const primary = screen.getPrimaryDisplay().id;
   return screen.getAllDisplays().map((d, i) => {
     const phys = process.platform === 'win32' ? screen.dipToScreenRect(null, d.bounds) : { x: d.bounds.x * d.scaleFactor, y: d.bounds.y * d.scaleFactor, width: d.bounds.width * d.scaleFactor, height: d.bounds.height * d.scaleFactor };
     return {
       id: d.id, label: `Screen ${i + 1}${d.id === primary ? ' (main)' : ''}`,
-      x: phys.x, y: phys.y, w: phys.width, h: phys.height,
+      x: phys.x, y: phys.y, w: evenPx(phys.width), h: evenPx(phys.height),
       hz: d.displayFrequency || 60, scale: d.scaleFactor, primary: d.id === primary,
     };
   });
