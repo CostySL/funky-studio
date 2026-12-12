@@ -228,7 +228,8 @@ export interface CaptureJob {
 
 /** Just the part that reads the screen. Tests swap this for a test picture and keep the rest. */
 export function captureInput(j: CaptureJob): { input: string[]; filter: string } {
-  const scale = (srcW: number, srcH: number): string => (j.outW !== srcW || j.outH !== srcH ? `,scale=${j.outW}:${j.outH}:flags=bilinear` : '');
+  // Always convert with an explicit matrix and range, then tag the file the same way, so players show the colours as they were on screen.
+  const scale = (_srcW: number, _srcH: number): string => `,scale=${j.outW}:${j.outH}:flags=bilinear:out_color_matrix=bt709:out_range=tv`;
   if (j.backend === 'gdigrab') {
     const r = j.rect ?? { x: 0, y: 0, w: j.display.w, h: j.display.h };
     return {
@@ -254,6 +255,7 @@ export function captureArgs(j: CaptureJob, override?: { input: string[]; filter:
     '-vf', c.filter,
     ...recEncoderArgs(j.encoder, j.mbps, j.fps, !!j.gpu && j.backend === 'ddagrab' && !override),
     '-r', String(j.fps), '-fps_mode', 'cfr',
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     '-an', '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
     j.out,
   ];

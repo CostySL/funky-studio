@@ -379,7 +379,7 @@ export async function startRecording(): Promise<RecState> {
   const backend: 'ddagrab' | 'gdigrab' = (await hasDdagrab(f.ffmpeg)) ? 'ddagrab' : 'gdigrab';
   if (backend === 'gdigrab') { fps = Math.min(fps, 30); warnings.push('This ffmpeg has no fast screen reader (ddagrab), so the recording is limited to 30 fps. Reinstall ffmpeg on the System page.'); }
 
-  const gpu = backend === 'ddagrab' && encoder !== 'libx264' && (await hasGpuScale(f.ffmpeg));
+  const gpu = fps > 60 && backend === 'ddagrab' && encoder !== 'libx264' && (await hasGpuScale(f.ffmpeg));   // up to 60 fps the colour-exact path is fast enough
   cur = { s, ffmpeg: f.ffmpeg, encoder, backend, gpu, display, rect, outW: size.w, outH: size.h, fps, mbps, tmp, out, pieces: [], seg: 0, proc: null, procDone: null, segStart: 0, doneMs: 0, audioOn: false, audioFile: null, audioStream: null, timer: null, tail: '', stopping: false };
   droppedBefore = 0;
   setState({ ...IDLE_STATE, phase: 'countdown', display: display.id, countdown: s.countdown, warning: warnings.join(' ') || null });
@@ -476,7 +476,7 @@ export async function testRecording(): Promise<RecTestResult> {
   const size = outputSize(display.w, display.h, s.height);
   const tmp = path.join(require('os').tmpdir(), `funky-test-${Date.now()}.mp4`);
   const backend = (await hasDdagrab(f.ffmpeg)) ? 'ddagrab' : 'gdigrab';
-  const gpuOk = backend === 'ddagrab' && enc !== 'libx264' && (await hasGpuScale(f.ffmpeg));
+  const gpuOk = fps > 60 && backend === 'ddagrab' && enc !== 'libx264' && (await hasGpuScale(f.ffmpeg));
   const attempt = async (gpu: boolean): Promise<{ code: number; frames: number; dropped: number; err: string }> => {
     const args = captureArgs({ backend, gpu, outputIdx: guessOutputIndex(displays, display.id, s.outputShift), display, rect: null, fps, cursor: s.cursor, outW: size.w, outH: size.h, mbps: bitrateMbps(size.w, size.h, fps, s.level), encoder: enc, out: tmp });
     const p = spawn(f.ffmpeg, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });

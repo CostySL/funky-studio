@@ -85,6 +85,19 @@ const gp = R.captureArgs(gpuJob).join(' ');
 ok(gp.includes('ddagrab=output_idx=0') && gp.includes('scale_d3d11=width=1152:height=720:format=nv12') && !gp.includes('hwdownload') && !gp.includes('-pix_fmt'), 'graphics-card path resizes on the card, never copies full frames to the processor');
 ok(R.captureArgs({ ...gpuJob, backend: 'gdigrab' }).join(' ').includes('gdigrab') && R.captureArgs({ ...gpuJob, gpu: false }).join(' ').includes('hwdownload'), 'the old path and gdigrab are still available as fallbacks');
 
+// colours: a mid-grey picture through the same conversion and tags must come back at the same brightness
+{
+  const t = path.join(dir, 'ramp.mp4');
+  const f = R.captureArgs(job(t), { input: ['-f', 'lavfi', '-i', 'color=c=0xC0C0C0:s=640x360:r=30:d=1,format=bgra'], filter: 'scale=640:360:flags=bilinear:out_color_matrix=bt709:out_range=tv,format=yuv420p' }).filter(x => x !== '-progress' && x !== 'pipe:1');
+  run(f);
+  const mean = (args) => Number(execFileSync(FF, ['-v', 'error', ...args, '-vf', 'format=gray,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8' }).split('YAVG=')[1].split('\n')[0]);
+  const srcMean = Number(execFileSync(FF, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xC0C0C0:s=640x360:r=30:d=1,format=rgb24', '-frames:v', '1', '-vf', 'format=gray,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8' }).split('YAVG=')[1].split('\n')[0]);
+  const outMean = Number(execFileSync(FF, ['-v', 'error', '-i', t, '-frames:v', '1', '-vf', 'scale=in_range=tv:in_color_matrix=bt709:out_range=pc,format=gray,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8' }).split('YAVG=')[1].split('\n')[0]);
+  const vs = probe(t).streams.find(s => s.codec_type === 'video');
+  ok(vs.color_space === 'bt709' && vs.color_range === 'tv', 'recordings are tagged bt709 limited range');
+  ok(Math.abs(srcMean - outMean) < 3, `brightness survives the conversion (${srcMean.toFixed(1)} in, ${outMean.toFixed(1)} out)`);
+}
+
 const piece = (name, secs, tone) => {
   const v = path.join(dir, name + '.mp4'), a = path.join(dir, name + '.webm'), m = path.join(dir, name + '-m.mp4');
   const test = { input: ['-f', 'lavfi', '-i', `testsrc2=s=1280x720:r=30:d=${secs}`], filter: 'scale=640:360,format=yuv420p' };   // stand-in for ddagrab
