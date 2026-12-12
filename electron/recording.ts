@@ -30,6 +30,7 @@ interface Session {
   encoder: EncoderId;
   backend: 'ddagrab' | 'gdigrab';
   gpu: boolean;
+  fmt8: boolean;
   display: DisplayInfo;
   rect: { x: number; y: number; w: number; h: number } | null;
   outW: number; outH: number; fps: number; mbps: number;
@@ -95,6 +96,12 @@ function pickEncoder(): EncoderId | null {
 async function hasFilter(ffmpeg: string, name: string): Promise<boolean> {
   if (filtersKnown === null) filtersKnown = (await run(ffmpeg, ['-hide_banner', '-filters'], 15_000)).stdout;
   return new RegExp(`\\b${name}\\b`).test(filtersKnown);
+}
+let fmtKnown: boolean | null = null;
+/** Newer ffmpeg lets us ask for plain 8-bit colour, which keeps recordings the same brightness as the screen. */
+async function hasOutputFmt(ffmpeg: string): Promise<boolean> {
+  if (fmtKnown === null) fmtKnown = /output_fmt/.test((await run(ffmpeg, ['-hide_banner', '-h', 'filter=ddagrab'], 15_000)).stdout);
+  return fmtKnown;
 }
 const hasDdagrab = (ffmpeg: string): Promise<boolean> => hasFilter(ffmpeg, 'ddagrab');
 /** Resizing on the graphics card is what makes 144 and 240 fps possible; older ffmpeg builds lack it. */
@@ -223,7 +230,7 @@ function startPiece(se: Session): void {
   const video = path.join(se.tmp, `seg${se.seg}.mp4`);
   const args = captureArgs({
     backend: se.backend, outputIdx: guessOutputIndex(listDisplays(), se.display.id, se.s.outputShift), display: se.display, rect: se.rect,
-    fps: se.fps, cursor: se.s.cursor, outW: se.outW, outH: se.outH, mbps: se.mbps, encoder: se.encoder, out: video, gpu: se.gpu,
+    fps: se.fps, cursor: se.s.cursor, outW: se.outW, outH: se.outH, mbps: se.mbps, encoder: se.encoder, out: video, gpu: se.gpu, fmt8: se.fmt8,
   });
   const p = spawn(se.ffmpeg, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   se.proc = p; se.tail = ''; se.segStart = 0; se.audioOn = false;
@@ -251,6 +258,9 @@ let droppedBefore = 0;
 
 async function failEarly(se: Session, code: number): Promise<void> {
   // ffmpeg ended by itself while we were recording: the fast reader failed, or the disk is full.
+  if (se.fmt8 && se.segStart === 0 && /output_fmt|Option not found|Unrecognized option/i.test(se.tail)) {
+    se.fmt8 = false; startPiece(se); return;
+  }
   if (se.gpu && se.segStart === 0) {
     se.gpu = false;                                         // first try the same reader without the graphics-card resize
     setState({ warning: 'Resizing on the graphics card did not start, so the processor does it (slower at very high frame rates).' });
@@ -381,7 +391,8 @@ export async function startRecording(): Promise<RecState> {
   if (backend === 'gdigrab') { fps = Math.min(fps, 30); warnings.push('This ffmpeg has no fast screen reader (ddagrab), so the recording is limited to 30 fps. Reinstall ffmpeg on the System page.'); }
 
   const gpu = fps > 60 && backend === 'ddagrab' && encoder !== 'libx264' && (await hasGpuScale(f.ffmpeg));   // up to 60 fps the colour-exact path is fast enough
-  cur = { s, ffmpeg: f.ffmpeg, encoder, backend, gpu, display, rect, outW: size.w, outH: size.h, fps, mbps, tmp, out, pieces: [], seg: 0, proc: null, procDone: null, segStart: 0, doneMs: 0, audioOn: false, audioFile: null, audioStream: null, timer: null, tail: '', stopping: false };
+  const fmt8 = backend === 'ddagrab' && (await hasOutputFmt(f.ffmpeg));
+  cur = { s, ffmpeg: f.ffmpeg, encoder, backend, gpu, fmt8, display, rect, outW: size.w, outH: size.h, fps, mbps, tmp, out, pieces: [], seg: 0, proc: null, procDone: null, segStart: 0, doneMs: 0, audioOn: false, audioFile: null, audioStream: null, timer: null, tail: '', stopping: false };
   droppedBefore = 0;
   setState({ ...IDLE_STATE, phase: 'countdown', display: display.id, countdown: s.countdown, warning: warnings.join(' ') || null, info: `${resolutionLabel(height).replace('4k', '4K')} · ${fps} fps` });
 
@@ -478,8 +489,9 @@ export async function testRecording(): Promise<RecTestResult> {
   const tmp = path.join(require('os').tmpdir(), `funky-test-${Date.now()}.mp4`);
   const backend = (await hasDdagrab(f.ffmpeg)) ? 'ddagrab' : 'gdigrab';
   const gpuOk = fps > 60 && backend === 'ddagrab' && enc !== 'libx264' && (await hasGpuScale(f.ffmpeg));
+  const fmt8 = backend === 'ddagrab' && (await hasOutputFmt(f.ffmpeg));
   const attempt = async (gpu: boolean): Promise<{ code: number; frames: number; dropped: number; err: string }> => {
-    const args = captureArgs({ backend, gpu, outputIdx: guessOutputIndex(displays, display.id, s.outputShift), display, rect: null, fps, cursor: s.cursor, outW: size.w, outH: size.h, mbps: bitrateMbps(size.w, size.h, fps, s.level), encoder: enc, out: tmp });
+    const args = captureArgs({ backend, gpu, fmt8, outputIdx: guessOutputIndex(displays, display.id, s.outputShift), display, rect: null, fps, cursor: s.cursor, outW: size.w, outH: size.h, mbps: bitrateMbps(size.w, size.h, fps, s.level), encoder: enc, out: tmp });
     const p = spawn(f.ffmpeg, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', err = '';
     p.stdout.on('data', d => { out += d.toString(); }); p.stderr.on('data', d => { err += d.toString(); });

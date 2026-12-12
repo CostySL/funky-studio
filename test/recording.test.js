@@ -98,6 +98,8 @@ ok(R.captureArgs({ ...gpuJob, backend: 'gdigrab' }).join(' ').includes('gdigrab'
   ok(Math.abs(srcMean - outMean) < 3, `brightness survives the conversion (${srcMean.toFixed(1)} in, ${outMean.toFixed(1)} out)`);
 }
 
+ok(R.captureArgs({ ...job('o.mp4'), fmt8: true }).join(' ').includes('draw_mouse=1:output_fmt=8bit') && !R.captureArgs(job('o.mp4')).join(' ').includes('output_fmt'), 'plain 8-bit colour is requested when ffmpeg supports it');
+
 const piece = (name, secs, tone) => {
   const v = path.join(dir, name + '.mp4'), a = path.join(dir, name + '.webm'), m = path.join(dir, name + '-m.mp4');
   const test = { input: ['-f', 'lavfi', '-i', `testsrc2=s=1280x720:r=30:d=${secs}`], filter: 'scale=640:360,format=yuv420p' };   // stand-in for ddagrab

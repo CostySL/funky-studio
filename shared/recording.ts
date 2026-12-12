@@ -227,6 +227,7 @@ export interface CaptureJob {
   mbps: number;
   encoder: EncoderId;
   out: string;
+  fmt8?: boolean;               // ask Windows for ordinary 8-bit colour (otherwise it may hand over linear 16-bit, which turns dark)
   gpu?: boolean;                // resize and convert on the graphics card (ddagrab + scale_d3d11 + hardware encoder)
 }
 
@@ -245,7 +246,7 @@ export function captureInput(j: CaptureJob): { input: string[]; filter: string }
   const crop = j.rect ? `:video_size=${j.rect.w}x${j.rect.h}:offset_x=${j.rect.x}:offset_y=${j.rect.y}` : '';
   const sw = j.rect?.w ?? j.display.w, sh = j.rect?.h ?? j.display.h;
   return {
-    input: ['-f', 'lavfi', '-i', `ddagrab=output_idx=${j.outputIdx}:framerate=${j.fps}:draw_mouse=${j.cursor ? 1 : 0}${crop}`],
+    input: ['-f', 'lavfi', '-i', `ddagrab=output_idx=${j.outputIdx}:framerate=${j.fps}:draw_mouse=${j.cursor ? 1 : 0}${j.fmt8 ? ':output_fmt=8bit' : ''}${crop}`],
     filter: gpuPath ? `scale_d3d11=width=${j.outW}:height=${j.outH}:format=nv12` : `hwdownload,format=bgra${scale(sw, sh)},format=yuv420p`,
   };
 }
