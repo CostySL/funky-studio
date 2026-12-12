@@ -33,8 +33,8 @@ ok(R.minutesLeft(100e9, e(1920, 1080, 60)) > 700, 'free space turns into minutes
 ok(JSON.stringify(R.outputSize(2560, 1440, 1080)) === '{"w":1920,"h":1080}', '1440p scales down to 1080p');
 ok(JSON.stringify(R.outputSize(1280, 720, 2160)) === '{"w":1280,"h":720}', 'it never scales up');
 ok(R.outputSize(801, 601, 1080).w % 2 === 0 && R.outputSize(801, 601, 1080).h % 2 === 0, 'sizes are always even');
-ok(R.recordingName(3, new Date(2026, 11, 12), 1440, 240) === 'Recording3_12-12-2026_1440p_240fps.mp4', 'file name: number, day-month-year, resolution, fps');
-ok(R.recordingName(1, new Date(2026, 0, 5), 2160, 60) === 'Recording1_05-01-2026_4k_60fps.mp4', '2160 is called 4k');
+ok(R.recordingName(3, new Date(2026, 11, 12, 14, 5), 1440, 240) === 'Recording3_12-12-2026_14h05_1440p_240fps.mp4', 'file name: number, day-month-year, time, resolution, fps');
+ok(R.recordingName(1, new Date(2026, 0, 5, 9, 30), 2160, 60) === 'Recording1_05-01-2026_09h30_4k_60fps.mp4', '2160 is called 4k');
 ok(R.nextRecordingNumber(['a.txt', 'Recording2_x.mp4', 'Recording11_y.mp4']) === 12 && R.nextRecordingNumber([]) === 1, 'numbers keep counting up');
 
 // ---- recommendation for the user's screen: 1440p, 240 Hz, graphics-card encoder
@@ -111,7 +111,7 @@ const info = probe(p1);
 ok(info.streams.some(s => s.codec_type === 'video' && s.codec_name === 'h264') && info.streams.some(s => s.codec_type === 'audio' && s.codec_name === 'aac'), 'a piece is H.264 picture plus AAC sound in one MP4');
 const list = path.join(dir, 'list.txt');
 fs.writeFileSync(list, R.concatList([p1, p2]));
-const final = path.join(dir, 'Recording1_12-12-2026_360p_30fps.mp4');
+const final = path.join(dir, 'Recording1_12-12-2026_12h00_360p_30fps.mp4');
 run(R.concatArgs(list, final));
 const fi = probe(final);
 ok(Math.abs(Number(fi.format.duration) - 5) < 0.4, 'two pieces (a pause between) join into one 5 second file');

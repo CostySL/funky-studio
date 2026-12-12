@@ -35,7 +35,7 @@ Electron 33 + React 18 + TypeScript + Vite, native ffmpeg. No cloud, no subscrip
 - Animations tab: emojis and user GIFs (loop / once / freeze, size, speed, opacity, quality).
 - Remove tab: up to 4 boxes per clip, Fill (delogo) / Blur / Bar, colour-pick fill with grow, per-box time range, "check this frame", replacement caption. The editor preview shows an approximate live version.
 - Export: GPU auto-detect (NVENC / AMF / libx264), presets, proxies for smooth preview.
-- Recording page (0.11): whole screen / one window / drawn area, 30–360 fps, 720p–4K, size estimate and recommendation, sound modes (computer / mic / both / none), global shortcuts (Ctrl+Shift+R/P/S defaults), countdown and red dot hidden from capture, 5-second test. Output `Recording{N}_{dd-mm-yyyy}_{res}_{fps}fps.mp4` in `recordings`.
+- Recording page (0.11): whole screen / one window / drawn area, 30–360 fps, 720p–4K, size estimate and recommendation, sound modes (computer / mic / both / none), global shortcuts (Ctrl+Shift+R/P/S defaults), countdown and red dot hidden from capture, 5-second test. Output `Recording{N}_{dd-mm-yyyy}_{HHhMM}_{res}_{fps}fps.mp4` in `recordings`.
   - Picture: ffmpeg `ddagrab` (GPU capture) → hardware H.264, written as fragmented MP4 pieces. Pause ends a piece; stop joins pieces without re-encoding.
   - Sound: recorded in the editor window (WebAudio + MediaRecorder; system sound via Electron loopback of the Windows default output), sent to main in chunks, muxed with each piece.
   - Overlays are click-through windows loaded from the same page by hash (`#rec-region`, `#rec-countdown`, `#rec-dot`).

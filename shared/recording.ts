@@ -181,8 +181,11 @@ export function dateText(d: Date): string {
   return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
 }
 
+/** Time of day as 14h05, so recordings from the same day sort and read in the order they were made. */
+export const timeText = (d: Date): string => `${pad(d.getHours())}h${pad(d.getMinutes())}`;
+
 export function recordingName(n: number, d: Date, height: number, fps: number): string {
-  return `Recording${n}_${dateText(d)}_${resolutionLabel(height)}_${fps}fps.mp4`;
+  return `Recording${n}_${dateText(d)}_${timeText(d)}_${resolutionLabel(height)}_${fps}fps.mp4`;
 }
 
 /** The next free number: one more than the highest "RecordingN_" already in the folder. */

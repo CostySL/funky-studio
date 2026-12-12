@@ -260,7 +260,7 @@ export default function RecordingView({ settings, onSave }: Props) {
       <section className="card">
         <div className="card-head"><h2>Saving and extras</h2></div>
         <div className="row">
-          <div className="row-text"><div className="row-title">Recordings folder</div><div className="muted small">Files are named like Recording3_12-12-2026_1440p_240fps.mp4</div><div className="mono small path">{rec.dir}</div></div>
+          <div className="row-text"><div className="row-title">Recordings folder</div><div className="muted small">Files are named like Recording3_12-12-2026_14h05_1440p_240fps.mp4 (number, date, time, size, frame rate)</div><div className="mono small path">{rec.dir}</div></div>
           <div className="row-actions">
             <button className="btn" onClick={async () => { const d = await window.api.pickFolder('Choose the recordings folder', rec.dir); if (d) { set({ dir: d }); setTimeout(refresh, 300); } }}>Change…</button>
             <button className="btn ghost" onClick={() => window.api.recOpenFolder()}>Open</button>

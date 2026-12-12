@@ -120,7 +120,7 @@ The old Emoji tab is now **Animations**, with two sections: **Emojis** and **GIF
 
 ## Recording (v0.11)
 Open **Recording** in the left menu (between Settings and Themes).
-- Record the **whole screen** (pick the monitor), **one window** or a **drawn area**. Output is MP4 in the `recordings` folder, named `Recording3_12-12-2026_1440p_240fps.mp4`.
+- Record the **whole screen** (pick the monitor), **one window** or a **drawn area**. Output is MP4 in the `recordings` folder, named `Recording3_12-12-2026_14h05_1440p_240fps.mp4` (number, date, time of day, size, frame rate; the highest number is the newest).
 - Resolution 720p / 1080p / 1440p / 4K and 30 / 60 / 144 / 240 / 360 fps. Options above your screen's size or refresh rate are greyed out. A recommendation is shown for your screen, and an estimate of the file size (per minute and for 10 minutes) updates as you choose.
 - Sound: computer sound only (the microphone is never opened), microphone only, both mixed, or none. Computer sound is the Windows default output.
 - Shortcut keys (defaults Ctrl+Shift+R start, Ctrl+Shift+P pause or resume, Ctrl+Shift+S stop) work even when the app is minimised or a game is in front. Change them on the page.
