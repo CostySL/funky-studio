@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   IDLE_STATE, RecKeys, RecRegion, RecState, RecordingSettings, allowedFps, allowedHeights, bitrateMbps, captureArgs, concatArgs, concatList,
-  guessOutputIndex, muxArgs, vkFor, nextRecordingNumber, outputSize, recordingName, validAccelerator,
+  guessOutputIndex, muxArgs, vkFor, nextRecordingNumber, outputSize, recordingName, resolutionLabel, validAccelerator,
 } from '../shared/recording';
 import type { DisplayInfo } from '../shared/recording';
 import type { EncoderId, RecInfo, RecTestResult, RecWindow, SystemScan } from '../shared/types';
@@ -382,7 +382,7 @@ export async function startRecording(): Promise<RecState> {
   const gpu = fps > 60 && backend === 'ddagrab' && encoder !== 'libx264' && (await hasGpuScale(f.ffmpeg));   // up to 60 fps the colour-exact path is fast enough
   cur = { s, ffmpeg: f.ffmpeg, encoder, backend, gpu, display, rect, outW: size.w, outH: size.h, fps, mbps, tmp, out, pieces: [], seg: 0, proc: null, procDone: null, segStart: 0, doneMs: 0, audioOn: false, audioFile: null, audioStream: null, timer: null, tail: '', stopping: false };
   droppedBefore = 0;
-  setState({ ...IDLE_STATE, phase: 'countdown', display: display.id, countdown: s.countdown, warning: warnings.join(' ') || null });
+  setState({ ...IDLE_STATE, phase: 'countdown', display: display.id, countdown: s.countdown, warning: warnings.join(' ') || null, info: `${resolutionLabel(height).replace('4k', '4K')} · ${fps} fps` });
 
   const electronDisplay = screen.getAllDisplays().find(d => d.id === display.id) ?? screen.getPrimaryDisplay();
   if (s.countdown > 0) {
@@ -398,7 +398,7 @@ export async function startRecording(): Promise<RecState> {
   if (phase() !== 'countdown' || !cur) { closeOverlays(); return state; }
   closeOverlays();
   const b = electronDisplay.bounds;
-  smallWindow({ x: b.x + b.width - 190, y: b.y + 14, width: 176, height: 44 }, 'rec-dot');
+  smallWindow({ x: b.x + b.width - 340, y: b.y + 14, width: 326, height: 44 }, 'rec-dot');
   setState({ phase: 'recording', countdown: 0, elapsedMs: 0 });
   startPiece(cur);
   cur.timer = setInterval(tick, 250);

@@ -51,6 +51,7 @@ export function RecDot() {
     <div className="dot-wrap">
       <span className={`rec-dot ${paused ? 'paused' : ''}`} />
       <span className="rec-time">{paused ? 'Paused ' : ''}{timerText(s.elapsedMs)}</span>
+      {s.info && <span className="rec-info">{s.info}</span>}
     </div>
   );
 }

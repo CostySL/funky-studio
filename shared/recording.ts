@@ -341,8 +341,9 @@ export interface RecState {
   message: string | null;     // last problem or note
   lastFile: string | null;    // the file that was just saved
   warning: string | null;     // e.g. "the computer is struggling"
+  info: string;               // what is being recorded, e.g. "1080p · 60 fps"
 }
-export const IDLE_STATE: RecState = { phase: 'idle', countdown: 0, elapsedMs: 0, display: 0, droppedFrames: 0, message: null, lastFile: null, warning: null };
+export const IDLE_STATE: RecState = { phase: 'idle', countdown: 0, elapsedMs: 0, display: 0, droppedFrames: 0, message: null, lastFile: null, warning: null, info: '' };
 
 export const timerText = (ms: number): string => {
   const s = Math.floor(ms / 1000);
