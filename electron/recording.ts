@@ -72,6 +72,7 @@ export function listDisplays(): DisplayInfo[] {
       id: d.id, label: `Screen ${i + 1}${d.id === primary ? ' (main)' : ''}`,
       x: phys.x, y: phys.y, w: evenPx(phys.width), h: evenPx(phys.height),
       hz: d.displayFrequency || 60, scale: d.scaleFactor, primary: d.id === primary,
+      hdr: /hdr|pq|2084|scrgb|linear|bt2020|rec2020/i.test(String((d as unknown as { colorSpace?: string }).colorSpace ?? '')),
     };
   });
 }

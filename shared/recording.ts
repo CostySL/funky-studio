@@ -94,6 +94,7 @@ export interface DisplayInfo {
   hz: number;
   scale: number;
   primary: boolean;
+  hdr?: boolean;              // Windows HDR looks to be on for this screen (recordings come out dark)
 }
 
 /** Heights the screen can really give (no point recording 4K from a 1080p screen). The smallest is always allowed. */

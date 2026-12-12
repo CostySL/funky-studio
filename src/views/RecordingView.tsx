@@ -128,6 +128,8 @@ export default function RecordingView({ settings, onSave }: Props) {
       {info && !info.ffmpeg && <section className="card accent"><p>ffmpeg is not installed yet, and recording needs it. Open the System page to install it.</p></section>}
       {info?.ffmpeg && !info.ddagrab && <section className="card accent"><p>This ffmpeg has no fast screen reader, so recording is limited to 30 fps. Reinstall ffmpeg on the System page for the full version.</p></section>}
 
+      {display?.hdr && <section className="card accent"><p><b>Windows HDR looks to be on for this screen.</b> Recordings come out dark and washed out while it is on. Turn it off before recording: Settings, System, Display, HDR (or press Win + Alt + B).</p></section>}
+
       <section className="card rec-control">
         <div className="rec-status">
           <span className={`rec-light ${state.phase}`} />
@@ -147,6 +149,7 @@ export default function RecordingView({ settings, onSave }: Props) {
               <button className="btn primary" disabled={state.phase === 'finishing'} onClick={() => window.api.recStop()}>Stop and save</button>
             </>)}
         </div>
+        <p className="muted small note">Recording looks too dark? Turn off Windows HDR while recording (Win + Alt + B).</p>
         {state.warning && <p className="note warn">{state.warning}</p>}
         {state.droppedFrames > 0 && busy && <p className="muted small">Repeated frames so far: {state.droppedFrames}</p>}
         {state.message && <p className="note">{state.message}</p>}
