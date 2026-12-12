@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   IDLE_STATE, RecKeys, RecRegion, RecState, RecordingSettings, allowedFps, allowedHeights, bitrateMbps, captureArgs, concatArgs, concatList,
-  guessOutputIndex, muxArgs, nextRecordingNumber, outputSize, recordingName, validAccelerator,
+  guessOutputIndex, muxArgs, vkFor, nextRecordingNumber, outputSize, recordingName, validAccelerator,
 } from '../shared/recording';
 import type { DisplayInfo } from '../shared/recording';
 import type { EncoderId, RecInfo, RecTestResult, RecWindow, SystemScan } from '../shared/types';
@@ -506,14 +506,68 @@ export async function testRecording(): Promise<RecTestResult> {
 // ---------- shortcuts ----------
 
 let registered: string[] = [];
+let hook: ChildProcess | null = null;
+let lastAct = '', lastAt = 0;
+
+/** Both ways of seeing a key can fire for one press, so the same action twice within 0.4 s is ignored. */
+function fire(a: 'start' | 'pause' | 'stop'): void {
+  const now = Date.now();
+  if (a === lastAct && now - lastAt < 400) return;
+  lastAct = a; lastAt = now;
+  if (a === 'start') void startRecording(); else if (a === 'pause') void pauseRecording(); else void stopRecording();
+}
+
+const HOOK_SCRIPT = `
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Threading;
+public static class K {
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int v);
+  static bool Dn(int v) { return (GetAsyncKeyState(v) & 0x8000) != 0; }
+  public static void Run(string spec) {
+    var items = spec.Split(';'); int n = items.Length;
+    var vk = new int[n]; var mod = new int[n]; var name = new string[n]; var was = new bool[n];
+    for (int i = 0; i < n; i++) { var p = items[i].Split(','); name[i] = p[0]; vk[i] = int.Parse(p[1]); mod[i] = int.Parse(p[2]); }
+    while (true) {
+      int m = (Dn(0x11) ? 1 : 0) | (Dn(0x12) ? 2 : 0) | (Dn(0x10) ? 4 : 0) | ((Dn(0x5B) || Dn(0x5C)) ? 8 : 0);
+      for (int i = 0; i < n; i++) { bool now = Dn(vk[i]) && m == mod[i]; if (now && !was[i]) Console.WriteLine(name[i]); was[i] = now; }
+      Console.Out.Flush(); Thread.Sleep(15);
+    }
+  }
+}
+"@
+[K]::Run($args[0])
+`;
+
+/** Backup for the hotkeys: a tiny helper reads the keyboard state directly, so it works even where Windows refuses a hotkey. */
+function startHook(keys: RecKeys): void {
+  stopHook();
+  if (process.platform !== 'win32') return;
+  const spec = (['start', 'pause', 'stop'] as const).map(n => { const v = vkFor(keys[n]); return v ? `${n},${v.vk},${v.mods}` : null; }).filter(Boolean).join(';');
+  if (!spec) return;
+  try {
+    const f = path.join(require('os').tmpdir(), 'funky-keys.ps1');
+    fs.writeFileSync(f, '\uFEFF' + HOOK_SCRIPT);
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', f, spec], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let buf = '';
+    p.stdout.on('data', (d: Buffer) => {
+      buf += d.toString();
+      const lines = buf.split(/\r?\n/); buf = lines.pop() ?? '';
+      for (const l of lines) { const a = l.trim(); if (a === 'start' || a === 'pause' || a === 'stop') fire(a); }
+    });
+    p.on('error', () => undefined);
+    hook = p;
+  } catch { /* the normal hotkeys still work */ }
+}
+function stopHook(): void { if (hook) { try { hook.kill(); } catch { /* gone */ } hook = null; } }
+
 export function applyKeys(keys: RecKeys): { ok: boolean; failed: string[] } {
   for (const a of registered) { try { globalShortcut.unregister(a); } catch { /* ignore */ } }
   registered = [];
   const failed: string[] = [];
   const set: [string, () => void][] = [
-    [keys.start, () => { void startRecording(); }],
-    [keys.pause, () => { void pauseRecording(); }],
-    [keys.stop, () => { void stopRecording(); }],
+    [keys.start, () => fire('start')],
+    [keys.pause, () => fire('pause')],
+    [keys.stop, () => fire('stop')],
   ];
   const seen = new Set<string>();
   for (const [a, fn] of set) {
@@ -523,6 +577,7 @@ export function applyKeys(keys: RecKeys): { ok: boolean; failed: string[] } {
     try { ok = globalShortcut.register(a, fn); } catch { ok = false; }
     if (ok) registered.push(a); else failed.push(a);
   }
+  startHook(keys);
   return { ok: failed.length === 0, failed };
 }
 
@@ -551,5 +606,6 @@ export function initRecording(mainWindow: () => BrowserWindow | null): void {
 
 export function shutdownRecording(): void {
   globalShortcut.unregisterAll();
+  stopHook();
   if (cur?.proc) { try { cur.proc.kill(); } catch { /* ignore */ } }
 }

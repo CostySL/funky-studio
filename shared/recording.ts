@@ -341,3 +341,29 @@ export const timerText = (ms: number): string => {
   const s = Math.floor(ms / 1000);
   return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 };
+
+// ---------- reading the keyboard directly (backup for Windows hotkey registration) ----------
+
+const VK_NAMED: Record<string, number> = {
+  Space: 0x20, Enter: 0x0D, Tab: 0x09, Backspace: 0x08, Delete: 0x2E, Insert: 0x2D, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22,
+  Up: 0x26, Down: 0x28, Left: 0x25, Right: 0x27, Pause: 0x13, Scrolllock: 0x91, PrintScreen: 0x2C,
+  numadd: 0x6B, numsub: 0x6D, nummult: 0x6A, numdiv: 0x6F, numdec: 0x6E,
+  '-': 0xBD, '=': 0xBB, ',': 0xBC, '.': 0xBE, '/': 0xBF, '`': 0xC0, '[': 0xDB, '\\': 0xDC, ']': 0xDD, ';': 0xBA, "'": 0xDE,
+};
+
+/** Windows key code and required modifiers (1 Ctrl, 2 Alt, 4 Shift, 8 Win) for an accelerator, or null if unknown. */
+export function vkFor(accel: string): { vk: number; mods: number } | null {
+  const parts = accel.split('+');
+  const key = parts.pop() ?? '';
+  let mods = 0;
+  for (const m of parts) {
+    if (m === 'Control' || m === 'Ctrl') mods |= 1; else if (m === 'Alt') mods |= 2; else if (m === 'Shift') mods |= 4; else if (m === 'Super') mods |= 8; else return null;
+  }
+  let vk: number | undefined;
+  if (/^[A-Za-z]$/.test(key)) vk = key.toUpperCase().charCodeAt(0);
+  else if (/^[0-9]$/.test(key)) vk = key.charCodeAt(0);
+  else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(key)) vk = 0x70 + Number(key.slice(1)) - 1;
+  else if (/^num[0-9]$/.test(key)) vk = 0x60 + Number(key.slice(3));
+  else vk = VK_NAMED[key];
+  return vk === undefined ? null : { vk, mods };
+}

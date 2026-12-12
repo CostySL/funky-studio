@@ -56,6 +56,10 @@ ok(key('KeyR') === 'R' && key('Space') === 'Space' && key('Numpad5') === 'num5' 
 ok(R.isTypingKey('R') && R.isTypingKey('Space') && !R.isTypingKey('F9') && !R.isTypingKey('Pause') && !R.isTypingKey('Control+R'), 'typing keys are flagged, function keys and combinations are not');
 ok(R.acceleratorText('Control+Shift+R') === 'Ctrl + Shift + R', 'friendly shortcut text');
 
+// ---- direct keyboard reading
+ok(JSON.stringify(R.vkFor('Control+Shift+R')) === JSON.stringify({ vk: 0x52, mods: 5 }) && R.vkFor('F9').vk === 0x78 && R.vkFor('[').vk === 0xDB && R.vkFor('\\').vk === 0xDC && R.vkFor(']').vk === 0xDD && R.vkFor('num5').vk === 0x65 && R.vkFor('Space').vk === 0x20 && R.vkFor('7').vk === 0x37, 'shortcuts map to Windows key codes');
+ok(R.vkFor('Nonsense+R') === null, 'unknown modifiers are refused');
+
 // ---- monitors
 const dis = [{ id: 7, x: 2560, y: 0, w: 1920, h: 1080, hz: 60, scale: 1, primary: false, label: 'b' }, { id: 3, x: 0, y: 0, w: 2560, h: 1440, hz: 240, scale: 1, primary: true, label: 'a' }];
 ok(R.guessOutputIndex(dis, 3) === 0 && R.guessOutputIndex(dis, 7) === 1 && R.guessOutputIndex(dis, 3, 1) === 1, 'monitor order guess, with a shift to correct it');
