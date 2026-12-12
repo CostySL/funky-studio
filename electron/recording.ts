@@ -32,6 +32,7 @@ interface Session {
   gpu: boolean;
   fmt8: boolean;
   hevc: boolean;
+  safe: boolean;
   display: DisplayInfo;
   rect: { x: number; y: number; w: number; h: number } | null;
   outW: number; outH: number; fps: number; mbps: number;
@@ -241,7 +242,7 @@ function startPiece(se: Session): void {
   const video = path.join(se.tmp, `seg${se.seg}.mp4`);
   const args = captureArgs({
     backend: se.backend, outputIdx: guessOutputIndex(listDisplays(), se.display.id, se.s.outputShift), display: se.display, rect: se.rect,
-    fps: se.fps, cursor: se.s.cursor, outW: se.outW, outH: se.outH, mbps: captureMbps(se), encoder: se.encoder, out: video, gpu: se.gpu, fmt8: se.fmt8, hevc: se.hevc, bright: brightGamma(se.s.brightness),
+    fps: se.fps, cursor: se.s.cursor, outW: se.outW, outH: se.outH, mbps: captureMbps(se), encoder: se.encoder, out: video, gpu: se.gpu, fmt8: se.fmt8, hevc: se.hevc, safe: se.safe, bright: brightGamma(se.s.brightness),
   });
   const p = spawn(se.ffmpeg, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   se.proc = p; se.tail = ''; se.segStart = 0; se.audioOn = false;
@@ -267,10 +268,21 @@ function startPiece(se: Session): void {
 let droppedNow = { dup_frames: 0, drop_frames: 0 };
 let droppedBefore = 0;
 
+function logError(text: string): void {
+  try { fs.appendFileSync(userFile('recording-error.log'), `${new Date().toISOString()}\n${text.trim()}\n\n`); } catch { /* log is optional */ }
+}
+
 async function failEarly(se: Session, code: number): Promise<void> {
+  if (se.segStart === 0) logError(`ffmpeg stopped before the first picture (code ${code}); ${se.encoder}${se.hevc ? ' H.265' : ''}, ${se.backend}${se.gpu ? ' + graphics-card resize' : ''}, ${se.outW}x${se.outH} ${se.fps} fps, ${se.mbps} Mbit/s\n${se.tail}`);
   // ffmpeg ended by itself while we were recording: the fast reader failed, or the disk is full.
   if (se.fmt8 && se.segStart === 0 && /output_fmt|Option not found|Unrecognized option/i.test(se.tail)) {
     se.fmt8 = false; startPiece(se); return;
+  }
+  if (!se.safe && se.segStart === 0 && se.encoder !== 'libx264') {
+    se.safe = true;                                         // the encoder may not like one of our extra settings: try the plainest ones
+    setState({ warning: 'The encoder did not start with the tuned settings, so plain settings are used.' });
+    startPiece(se);
+    return;
   }
   if (se.hevc && se.segStart === 0) {
     se.hevc = false; se.mbps = bitrateMbps(se.outW, se.outH, se.fps, se.s.level, false);
@@ -431,7 +443,7 @@ export async function startRecording(): Promise<RecState> {
 
   const gpu = fps > 60 && backend === 'ddagrab' && encoder !== 'libx264' && (await hasGpuScale(f.ffmpeg));   // up to 60 fps the colour-exact path is fast enough
   const fmt8 = backend === 'ddagrab' && (await hasOutputFmt(f.ffmpeg));
-  cur = { s, ffmpeg: f.ffmpeg, encoder, backend, gpu, fmt8, hevc, display, rect, outW: size.w, outH: size.h, fps, mbps, tmp, out, pieces: [], seg: 0, proc: null, procDone: null, segStart: 0, doneMs: 0, audioOn: false, audioFile: null, audioStream: null, timer: null, tail: '', stopping: false };
+  cur = { s, ffmpeg: f.ffmpeg, encoder, backend, gpu, fmt8, hevc, safe: false, display, rect, outW: size.w, outH: size.h, fps, mbps, tmp, out, pieces: [], seg: 0, proc: null, procDone: null, segStart: 0, doneMs: 0, audioOn: false, audioFile: null, audioStream: null, timer: null, tail: '', stopping: false };
   droppedBefore = 0;
   setState({ ...IDLE_STATE, phase: 'countdown', display: display.id, countdown: s.countdown, warning: warnings.join(' ') || null, info: `${size.w}×${size.h} · ${fps} fps` });
 

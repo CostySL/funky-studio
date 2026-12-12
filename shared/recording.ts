@@ -243,17 +243,18 @@ const f = (n: number): string => (Math.round(n * 1000) / 1000).toString();
  * hwFrames: the picture is still on the graphics card (d3d11), so no pixel format may be forced.
  * final: a second, careful pass (used when brightening afterwards), so it can take its time and use a slower, sharper mode.
  */
-export function recEncoderArgs(enc: EncoderId, mbps: number, fps: number, hwFrames = false, o: { hevc?: boolean; final?: boolean } = {}): string[] {
+export function recEncoderArgs(enc: EncoderId, mbps: number, fps: number, hwFrames = false, o: { hevc?: boolean; final?: boolean; safe?: boolean } = {}): string[] {
   const b = `${f(mbps)}M`, mr = `${f(mbps * 1.5)}M`, buf = `${f(mbps * 2)}M`, g = String(Math.max(2, Math.round(fps * 2)));
   const px = hwFrames ? [] : ['-pix_fmt', 'yuv420p'];
-  const fast = fps > 120 && !o.final;   // very high frame rates: a lighter encoder mode so the card keeps up while a game is running
+  const fast = fps > 120 && !o.final && !o.safe;   // very high frame rates: a lighter encoder mode so the card keeps up while a game is running
+  const aq = o.final ? ['-spatial_aq', '1'] : [];   // only in the careful second pass: a driver that dislikes it must never stop a live recording
   const hw = enc === 'h264_nvenc' || enc === 'h264_amf';
   if (o.hevc && hw) {
-    if (enc === 'h264_nvenc') return ['-c:v', 'hevc_nvenc', '-preset', o.final ? 'p5' : fast ? 'p2' : 'p4', ...(fast ? ['-bf', '0'] : []), '-spatial_aq', '1', '-rc', 'vbr', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'main', '-tag:v', 'hvc1', ...px];
+    if (enc === 'h264_nvenc') return ['-c:v', 'hevc_nvenc', '-preset', o.final ? 'p5' : fast ? 'p2' : 'p4', ...(fast ? ['-bf', '0'] : []), ...aq, '-rc', 'vbr', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'main', '-tag:v', 'hvc1', ...px];
     return ['-c:v', 'hevc_amf', '-quality', o.final ? 'quality' : fast ? 'speed' : 'balanced', '-rc', 'vbr_peak', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'main', '-tag:v', 'hvc1', ...px];
   }
   switch (enc) {
-    case 'h264_nvenc': return ['-c:v', 'h264_nvenc', '-preset', o.final ? 'p5' : fast ? 'p2' : 'p4', ...(fast ? ['-bf', '0'] : []), '-spatial_aq', '1', '-rc', 'vbr', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
+    case 'h264_nvenc': return ['-c:v', 'h264_nvenc', '-preset', o.final ? 'p5' : fast ? 'p2' : 'p4', ...(fast ? ['-bf', '0'] : []), ...aq, '-rc', 'vbr', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
     case 'h264_amf': return ['-c:v', 'h264_amf', '-quality', o.final ? 'quality' : fast ? 'speed' : 'balanced', '-rc', 'vbr_peak', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
     default: return ['-c:v', 'libx264', '-preset', o.final ? 'medium' : 'veryfast', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', '-pix_fmt', 'yuv420p'];
   }
@@ -274,6 +275,7 @@ export interface CaptureJob {
   out: string;
   fmt8?: boolean;               // ask Windows for ordinary 8-bit colour (otherwise it may hand over linear 16-bit, which turns dark)
   hevc?: boolean;               // H.265 instead of H.264 (graphics-card encoders)
+  safe?: boolean;               // plainest encoder settings (used when the first start-up failed)
   bright?: number;              // gamma boost (1 = none); applied here on the normal path, afterwards on the graphics-card path
   gpu?: boolean;                // resize and convert on the graphics card (ddagrab + scale_d3d11 + hardware encoder)
 }
@@ -306,7 +308,7 @@ export function captureArgs(j: CaptureJob, override?: { input: string[]; filter:
     '-hide_banner', '-y', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
     ...c.input,
     '-vf', c.filter,
-    ...recEncoderArgs(j.encoder, j.mbps, j.fps, !!j.gpu && j.backend === 'ddagrab' && !override, { hevc: j.hevc }),
+    ...recEncoderArgs(j.encoder, j.mbps, j.fps, !!j.gpu && j.backend === 'ddagrab' && !override, { hevc: j.hevc, safe: j.safe }),
     '-r', String(j.fps), '-fps_mode', 'cfr',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     '-an', '-movflags', 'frag_keyframe+empty_moov+default_base_moof',

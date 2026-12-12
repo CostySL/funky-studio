@@ -169,6 +169,7 @@ ok(Math.abs(R.bitrateMbps(2304, 1440, 240, 'high', true) / R.bitrateMbps(2304, 1
   const h = R.recEncoderArgs('h264_nvenc', 50, 144, false, { hevc: true }).join(' ');
   ok(h.includes('hevc_nvenc') && h.includes('-tag:v hvc1') && R.recEncoderArgs('h264_amf', 50, 60, true, { hevc: true }).join(' ').includes('hevc_amf'), 'H.265 uses the HEVC encoder and an MP4-friendly tag');
   ok(R.recEncoderArgs('libx264', 50, 60, false, { hevc: true }).includes('libx264'), 'H.265 is ignored without a graphics-card encoder');
-  ok(R.recEncoderArgs('h264_nvenc', 50, 240, false, { final: true }).includes('p5') && R.recEncoderArgs('h264_nvenc', 50, 240).includes('-spatial_aq'), 'the second (brightening) pass uses the sharper mode');
+  ok(R.recEncoderArgs('h264_nvenc', 50, 240, false, { final: true }).includes('p5') && R.recEncoderArgs('h264_nvenc', 50, 240, false, { final: true }).includes('-spatial_aq') && !R.recEncoderArgs('h264_nvenc', 50, 240).includes('-spatial_aq'), 'the second (brightening) pass uses the sharper mode; live recording never uses spatial AQ');
+  { const sf = R.recEncoderArgs('h264_nvenc', 50, 240, false, { safe: true }).join(' '); ok(sf.includes('p4') && !sf.includes('-bf') && !sf.includes('-spatial_aq'), 'plain encoder settings drop every extra'); }
 }
 console.log('recording tests passed');
