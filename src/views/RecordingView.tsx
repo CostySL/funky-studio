@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RecInfo, RecTestResult, RecWindow, Settings } from '../../shared/types';
 import {
-  IDLE_STATE, REC_FPS, REC_HEIGHTS, REC_LEVELS, RecAudio, RecKeys, RecMode, RecState, RecordingSettings, acceleratorFrom, acceleratorText, isTypingKey,
+  IDLE_STATE, REC_FPS, REC_HEIGHTS, REC_BRIGHT, REC_LEVELS, RecAudio, RecKeys, RecMode, RecState, RecordingSettings, acceleratorFrom, acceleratorText, isTypingKey,
   allowedFps, allowedHeights, estimateSize, minutesLeft, outputSize, recommendRec, resolutionLabel, sizeText, timerText, validAccelerator,
 } from '../../shared/recording';
 import { formatBytes } from '../format';
@@ -209,6 +209,9 @@ export default function RecordingView({ settings, onSave }: Props) {
         </div>
         <div className="opt-label">Quality</div>
         <div className="seg rec-seg">{REC_LEVELS.map(l => <button key={l.v} className={rec.level === l.v ? 'on' : ''} title={l.hint} onClick={() => set({ level: l.v })}>{l.label}</button>)}</div>
+        <div className="opt-label">Brightness boost</div>
+        <div className="seg rec-seg">{REC_BRIGHT.map(b => <button key={b.v} className={rec.brightness === b.v ? 'on' : ''} title={b.hint} onClick={() => set({ brightness: b.v })}>{b.label}</button>)}</div>
+        <p className="note">{REC_BRIGHT.find(b => b.v === rec.brightness)?.hint} Above 60 fps the boost is applied when you stop, so saving takes a little longer.</p>
         <div className="estimate">
           <div><b>{size.w}×{size.h}</b> at {fpsShown} fps · about {est.mbps} Mbit/s</div>
           <div>{sizeText(est)}</div>

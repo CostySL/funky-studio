@@ -5,6 +5,7 @@ import type { EncoderId } from './types';
 export type RecMode = 'screen' | 'window' | 'region';
 export type RecAudio = 'none' | 'system' | 'mic' | 'both';
 export type RecLevel = 'standard' | 'high' | 'veryhigh';
+export type RecBright = 'off' | 'low' | 'medium' | 'high';
 
 export interface RecKeys { start: string; pause: string; stop: string }
 
@@ -27,6 +28,7 @@ export interface RecordingSettings {
   countdown: number;         // seconds, 0..5
   minimize: boolean;         // minimise the editor while recording
   addToMedia: boolean;       // also put the finished file in the Media list
+  brightness: RecBright;     // lifts dark recordings (gamma boost on the picture)
   syncMs: number;            // nudge the sound later (+) or earlier (-) against the picture
   outputShift: number;       // fixes "wrong monitor" on multi-monitor setups
   keys: RecKeys;
@@ -45,7 +47,7 @@ export function defaultRecording(dir: string): RecordingSettings {
   return {
     dir, mode: 'screen', display: 0, windowTitle: '', region: null, fps: 60, height: 1080, level: 'high',
     audio: 'system', micId: '', systemGain: 1, micGain: 1, cursor: true, countdown: 3, minimize: true,
-    addToMedia: false, syncMs: 0, outputShift: 0, keys: { ...DEFAULT_KEYS },
+    addToMedia: false, brightness: 'low', syncMs: 0, outputShift: 0, keys: { ...DEFAULT_KEYS },
   };
 }
 
@@ -66,6 +68,7 @@ export function sanitizeRecording(raw: unknown, dir: string): RecordingSettings 
     fps: REC_FPS.includes(r.fps as number) ? (r.fps as number) : d.fps,
     height: REC_HEIGHTS.includes(r.height as number) ? (r.height as number) : d.height,
     level: (['standard', 'high', 'veryhigh'] as const).includes(r.level as RecLevel) ? (r.level as RecLevel) : d.level,
+    brightness: (['off', 'low', 'medium', 'high'] as const).includes(r.brightness as RecBright) ? (r.brightness as RecBright) : d.brightness,
     audio: (['none', 'system', 'mic', 'both'] as const).includes(r.audio as RecAudio) ? (r.audio as RecAudio) : d.audio,
     micId: typeof r.micId === 'string' ? r.micId : '',
     systemGain: num(r.systemGain, 1, 0, 1.5),
@@ -201,15 +204,45 @@ export function nextRecordingNumber(names: string[]): number {
 
 // ---------- ffmpeg ----------
 
+export const REC_BRIGHT: { v: RecBright; label: string; gamma: number; hint: string }[] = [
+  { v: 'off', label: 'Off', gamma: 1, hint: 'Exactly what the screen sends.' },
+  { v: 'low', label: 'Low', gamma: 1.25, hint: 'A small lift. Good first try.' },
+  { v: 'medium', label: 'Medium', gamma: 1.6, hint: 'For recordings that look clearly darker than the screen.' },
+  { v: 'high', label: 'High', gamma: 2.2, hint: 'For very dark recordings. Bright areas may look washed out.' },
+];
+export const brightGamma = (b: RecBright | undefined): number => REC_BRIGHT.find(x => x.v === b)?.gamma ?? 1;
+
+/** Brightens the picture with a curve that keeps black as black and white as white (video range 16-235). Empty when off. */
+export function brightFilter(gamma: number): string {
+  if (!(gamma > 1.001)) return '';
+  const g = Math.round(gamma * 1000) / 1000;
+  return `lutyuv=y='clip(16+219*pow(max(val-16\\,0)/219\\,${f(1 / g)})\\,16\\,235)'`;
+}
+
+/** The last "time=00:00:12.34" in ffmpeg's text output, in seconds (or 0). Fragmented files carry no length, so we read it by copying to nowhere. */
+export function lastTimeSec(text: string): number {
+  const all = [...text.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)];
+  const m = all[all.length - 1];
+  return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : 0;
+}
+
+/** How much earlier the sound started than the picture (seconds). Both end together when stopped, so the difference in length is the head start. */
+export function soundLead(videoSec: number, audioSec: number): number {
+  if (!(videoSec > 0) || !(audioSec > 0)) return 0;
+  const d = audioSec - videoSec;
+  return Math.abs(d) > 10 ? 0 : Math.round(d * 1000) / 1000;
+}
+
 const f = (n: number): string => (Math.round(n * 1000) / 1000).toString();
 
 /** hwFrames: the picture is still on the graphics card (d3d11), so no pixel format may be forced. */
 export function recEncoderArgs(enc: EncoderId, mbps: number, fps: number, hwFrames = false): string[] {
   const b = `${f(mbps)}M`, mr = `${f(mbps * 1.5)}M`, buf = `${f(mbps * 2)}M`, g = String(Math.max(2, Math.round(fps * 2)));
   const px = hwFrames ? [] : ['-pix_fmt', 'yuv420p'];
+  const fast = fps > 120;   // very high frame rates: a lighter encoder mode so the card keeps up while a game is running
   switch (enc) {
-    case 'h264_nvenc': return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
-    case 'h264_amf': return ['-c:v', 'h264_amf', '-quality', 'balanced', '-rc', 'vbr_peak', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
+    case 'h264_nvenc': return ['-c:v', 'h264_nvenc', '-preset', fast ? 'p2' : 'p4', ...(fast ? ['-bf', '0'] : []), '-rc', 'vbr', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
+    case 'h264_amf': return ['-c:v', 'h264_amf', '-quality', fast ? 'speed' : 'balanced', '-rc', 'vbr_peak', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
     default: return ['-c:v', 'libx264', '-preset', 'veryfast', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', '-pix_fmt', 'yuv420p'];
   }
 }
@@ -228,18 +261,20 @@ export interface CaptureJob {
   encoder: EncoderId;
   out: string;
   fmt8?: boolean;               // ask Windows for ordinary 8-bit colour (otherwise it may hand over linear 16-bit, which turns dark)
+  bright?: number;              // gamma boost (1 = none); applied here on the normal path, afterwards on the graphics-card path
   gpu?: boolean;                // resize and convert on the graphics card (ddagrab + scale_d3d11 + hardware encoder)
 }
 
 /** Just the part that reads the screen. Tests swap this for a test picture and keep the rest. */
 export function captureInput(j: CaptureJob): { input: string[]; filter: string } {
   // Always convert with an explicit matrix and range, then tag the file the same way, so players show the colours as they were on screen.
+  const bf = brightFilter(j.bright ?? 1) ? ',' + brightFilter(j.bright ?? 1) : '';
   const scale = (_srcW: number, _srcH: number): string => `,scale=${j.outW}:${j.outH}:flags=bilinear:out_color_matrix=bt709:out_range=tv`;
   if (j.backend === 'gdigrab') {
     const r = j.rect ?? { x: 0, y: 0, w: j.display.w, h: j.display.h };
     return {
       input: ['-f', 'gdigrab', '-framerate', String(j.fps), '-draw_mouse', j.cursor ? '1' : '0', '-offset_x', String(j.display.x + r.x), '-offset_y', String(j.display.y + r.y), '-video_size', `${r.w}x${r.h}`, '-i', 'desktop'],
-      filter: `format=bgra${scale(r.w, r.h)},format=yuv420p`,
+      filter: `format=bgra${scale(r.w, r.h)},format=yuv420p${bf}`,
     };
   }
   const gpuPath = !!j.gpu && j.backend === 'ddagrab';
@@ -247,7 +282,7 @@ export function captureInput(j: CaptureJob): { input: string[]; filter: string }
   const sw = j.rect?.w ?? j.display.w, sh = j.rect?.h ?? j.display.h;
   return {
     input: ['-f', 'lavfi', '-i', `ddagrab=output_idx=${j.outputIdx}:framerate=${j.fps}:draw_mouse=${j.cursor ? 1 : 0}${j.fmt8 ? ':output_fmt=8bit' : ''}${crop}`],
-    filter: gpuPath ? `scale_d3d11=width=${j.outW}:height=${j.outH}:format=nv12` : `hwdownload,format=bgra${scale(sw, sh)},format=yuv420p`,
+    filter: gpuPath ? `scale_d3d11=width=${j.outW}:height=${j.outH}:format=nv12` : `hwdownload,format=bgra${scale(sw, sh)},format=yuv420p${bf}`,
   };
 }
 
@@ -266,11 +301,20 @@ export function captureArgs(j: CaptureJob, override?: { input: string[]; filter:
   ];
 }
 
-/** Joins one piece of picture with its sound (if any). */
-export function muxArgs(video: string, audio: string | null, out: string, syncMs = 0): string[] {
-  if (!audio) return ['-hide_banner', '-y', '-loglevel', 'error', '-i', video, '-map', '0:v:0', '-c', 'copy', '-movflags', '+faststart', out];
-  const shift = syncMs ? ['-itsoffset', f(syncMs / 1000)] : [];
-  return ['-hide_banner', '-y', '-loglevel', 'error', '-i', video, ...shift, '-i', audio, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out];
+export interface MuxOpts {
+  lead?: number;      // seconds the sound started before the picture (negative: after)
+  gamma?: number;     // brighten the picture now (re-encodes it); used when the picture was captured on the graphics card
+  encoder?: EncoderId; mbps?: number; fps?: number;
+}
+
+/** Joins one piece of picture with its sound (if any), lining the sound up with the picture. */
+export function muxArgs(video: string, audio: string | null, out: string, syncMs = 0, o: MuxOpts = {}): string[] {
+  const bf = brightFilter(o.gamma ?? 1);
+  const v = bf ? ['-vf', bf, ...recEncoderArgs(o.encoder ?? 'libx264', o.mbps ?? 20, o.fps ?? 60), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'] : ['-c:v', 'copy'];
+  if (!audio) return ['-hide_banner', '-y', '-loglevel', 'error', '-i', video, '-map', '0:v:0', ...v, '-movflags', '+faststart', out];
+  const net = syncMs / 1000 - (o.lead ?? 0);           // + : sound later, - : sound earlier
+  const shift = net > 0.001 ? ['-itsoffset', f(net)] : net < -0.001 ? ['-ss', f(-net)] : [];
+  return ['-hide_banner', '-y', '-loglevel', 'error', '-i', video, ...shift, '-i', audio, '-map', '0:v:0', '-map', '1:a:0', ...v, '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out];
 }
 
 /** Joins the pieces (made by pausing) into the final file without re-encoding. */

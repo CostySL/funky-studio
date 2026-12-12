@@ -128,4 +128,39 @@ run(R.muxArgs(path.join(dir, 's1.mp4'), path.join(dir, 's1.webm'), path.join(dir
 const aStart = Number(probe(path.join(dir, 'nudge.mp4')).streams.find(s => s.codec_type === 'audio').start_time);
 ok(aStart > 0.2, 'a positive sound offset delays the sound');
 ok(R.concatList(["C:\\a b\\it's.mp4"]).includes("it'\\''s.mp4") && R.concatList(['C:\\x.mp4']).includes('C:/x.mp4'), 'apostrophes and backslashes are escaped in the join list');
+
+// ---- brightness boost and sound alignment
+ok(R.sanitizeRecording({}, 'X').brightness === 'low' && R.sanitizeRecording({ brightness: 'x' }, 'X').brightness === 'low' && R.sanitizeRecording({ brightness: 'high' }, 'X').brightness === 'high', 'brightness setting: default Low, bad values fall back');
+ok(R.brightFilter(1) === '' && R.brightFilter(1.6).startsWith('lutyuv=') && R.brightGamma('off') === 1 && R.brightGamma('medium') === 1.6, 'brightness filter is empty when off');
+{
+  const grey = (g, args) => {
+    const o = path.join(dir, `grey-${g}.png`);
+    run(['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x191919:s=64x64:d=1,format=yuv420p', '-vf', R.brightFilter(g) || 'null', '-frames:v', '1', o]);
+    return Number(execFileSync(FF, ['-v', 'error', '-i', o, '-vf', 'format=gray', '-f', 'rawvideo', '-pix_fmt', 'gray', '-frames:v', '1', '-']).readUInt8(0));
+  };
+  const b0 = grey(1), b1 = grey(1.25), b2 = grey(2.2);
+  ok(b1 > b0 + 8 && b2 > b1 + 15, `brightness steps get brighter (${b0} -> ${b1} -> ${b2})`);
+  const black = (g) => { const o = path.join(dir, `bk-${g}.png`); run(['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=16x16:d=1,format=yuv420p', '-vf', R.brightFilter(g), '-frames:v', '1', o]); return execFileSync(FF, ['-v', 'error', '-i', o, '-vf', 'format=gray', '-f', 'rawvideo', '-pix_fmt', 'gray', '-frames:v', '1', '-']).readUInt8(0); };
+  ok(black(2.2) <= 2, 'black stays black with the boost');
+}
+ok(R.lastTimeSec('x time=00:00:01.00 y\rframe=3 time=00:01:02.50 bitrate=') === 62.5 && R.lastTimeSec('none') === 0, 'reads the length ffmpeg reports');
+ok(R.soundLead(10, 10.8) === 0.8 && R.soundLead(10, 9.5) === -0.5 && R.soundLead(10, 40) === 0 && R.soundLead(0, 5) === 0, 'sound head start is the difference in length (silly values ignored)');
+ok(R.muxArgs('v', 'a', 'o', 0, { lead: 0.8 }).join(' ').includes('-ss 0.8 -i a') && R.muxArgs('v', 'a', 'o', 0, { lead: -0.5 }).join(' ').includes('-itsoffset 0.5 -i a'), 'sound that started early is trimmed, late is delayed');
+{
+  // a sound that started 0.8 s before the picture: after aligning, both end together and the sound starts in step
+  const v = path.join(dir, 'al.mp4'), a = path.join(dir, 'al.webm'), m = path.join(dir, 'al-m.mp4');
+  run(R.captureArgs(job(v), { input: ['-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=3'], filter: 'format=yuv420p' }).filter(x => x !== '-progress' && x !== 'pipe:1'));
+  run(['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3.8', '-c:a', 'libopus', a]);
+  const dur = f => { const r = spawnSync(FF, ['-hide_banner', '-i', f, '-map', '0', '-c', 'copy', '-f', 'null', '-'], { encoding: 'utf8' }); return R.lastTimeSec(r.stderr); };
+  const lead = R.soundLead(dur(v), dur(a));
+  ok(Math.abs(lead - 0.8) < 0.1, `measured head start ${lead.toFixed(2)} s`);
+  run(R.muxArgs(v, a, m, 0, { lead }));
+  const i = probe(m), vs = i.streams.find(s => s.codec_type === 'video'), as = i.streams.find(s => s.codec_type === 'audio');
+  ok(Math.abs(Number(vs.duration) - Number(as.duration)) < 0.15, 'picture and sound end together after aligning');
+  // picture brightened afterwards (the graphics-card path), with the same encoder settings
+  const bm = path.join(dir, 'al-b.mp4');
+  run(R.muxArgs(v, a, bm, 0, { lead, gamma: 1.6, encoder: 'libx264', mbps: 4, fps: 30 }));
+  ok(probe(bm).streams.some(s => s.codec_name === 'h264') && Math.abs(Number(probe(bm).format.duration) - 3) < 0.3, 'brightening afterwards still gives a normal H.264 file');
+}
+ok(R.recEncoderArgs('h264_nvenc', 50, 240).includes('p2') && R.recEncoderArgs('h264_nvenc', 50, 60).includes('p4'), 'very high frame rates use a lighter encoder mode');
 console.log('recording tests passed');

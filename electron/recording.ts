@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   IDLE_STATE, RecKeys, RecRegion, RecState, RecordingSettings, allowedFps, allowedHeights, bitrateMbps, captureArgs, concatArgs, concatList,
-  guessOutputIndex, muxArgs, vkFor, nextRecordingNumber, outputSize, recordingName, resolutionLabel, validAccelerator,
+  brightGamma, guessOutputIndex, lastTimeSec, muxArgs, soundLead, vkFor, nextRecordingNumber, outputSize, recordingName, resolutionLabel, validAccelerator,
 } from '../shared/recording';
 import type { DisplayInfo } from '../shared/recording';
 import type { EncoderId, RecInfo, RecTestResult, RecWindow, SystemScan } from '../shared/types';
@@ -230,7 +230,7 @@ function startPiece(se: Session): void {
   const video = path.join(se.tmp, `seg${se.seg}.mp4`);
   const args = captureArgs({
     backend: se.backend, outputIdx: guessOutputIndex(listDisplays(), se.display.id, se.s.outputShift), display: se.display, rect: se.rect,
-    fps: se.fps, cursor: se.s.cursor, outW: se.outW, outH: se.outH, mbps: se.mbps, encoder: se.encoder, out: video, gpu: se.gpu, fmt8: se.fmt8,
+    fps: se.fps, cursor: se.s.cursor, outW: se.outW, outH: se.outH, mbps: se.mbps, encoder: se.encoder, out: video, gpu: se.gpu, fmt8: se.fmt8, bright: brightGamma(se.s.brightness),
   });
   const p = spawn(se.ffmpeg, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   se.proc = p; se.tail = ''; se.segStart = 0; se.audioOn = false;
@@ -277,24 +277,44 @@ async function failEarly(se: Session, code: number): Promise<void> {
   await finish(se, `Recording stopped by itself: ${why}`);
 }
 
+async function measureSec(ffmpeg: string, file: string): Promise<number> {
+  const r = await run(ffmpeg, ['-hide_banner', '-i', file, '-map', '0', '-c', 'copy', '-f', 'null', '-'], 60_000);
+  return lastTimeSec(r.stderr);
+}
+
 async function endPiece(se: Session): Promise<void> {
   const p = se.proc;
+  // Stop the picture and the sound at the same moment: they then end together, which lets us line them up afterwards.
+  const soundP = stopAudio(se);
   if (p) {
     try { p.stdin?.write('q'); p.stdin?.end(); } catch { /* already gone */ }
     const t = setTimeout(() => { try { p.kill(); } catch { /* ignore */ } }, 8000);
     await se.procDone;
     clearTimeout(t);
   }
+  const sound = await soundP;
   droppedBefore += droppedNow.dup_frames + droppedNow.drop_frames;
   droppedNow = { dup_frames: 0, drop_frames: 0 };
   const seg = se.seg;
   const video = path.join(se.tmp, `seg${seg}.mp4`);
-  const sound = await stopAudio(se);
   if (se.segStart) se.doneMs += Date.now() - se.segStart;
   se.segStart = 0;
   if (!fs.existsSync(video) || fs.statSync(video).size < 1000) return;
   const m = path.join(se.tmp, `seg${seg}-m.mp4`);
-  const r = await run(se.ffmpeg, muxArgs(video, sound, m, se.s.syncMs), 120_000);
+  let lead = 0;
+  if (sound) {
+    const [v, a] = await Promise.all([measureSec(se.ffmpeg, video), measureSec(se.ffmpeg, sound)]);
+    lead = soundLead(v, a);
+    try { fs.appendFileSync(userFile('recording-sync.log'), `${new Date().toISOString()} piece ${seg}: picture ${v.toFixed(3)} s, sound ${a.toFixed(3)} s, sound head start ${lead.toFixed(3)} s\n`); } catch { /* log is optional */ }
+  }
+  // On the graphics-card path the picture cannot be brightened while recording, so it is done here (hardware encoder, quick).
+  const gamma = se.gpu ? brightGamma(se.s.brightness) : 1;
+  if (gamma > 1) setState({ message: 'Finishing: brightening the picture…' });
+  let r = await run(se.ffmpeg, muxArgs(video, sound, m, se.s.syncMs, { lead, gamma, encoder: se.encoder, mbps: se.mbps, fps: se.fps }), 1_800_000);
+  if (!r.ok && gamma > 1) {                                  // hardware encoder refused: keep the recording, just without the boost
+    se.tail += r.stderr;
+    r = await run(se.ffmpeg, muxArgs(video, sound, m, se.s.syncMs, { lead }), 300_000);
+  }
   if (r.ok && fs.existsSync(m)) se.pieces.push(m);
   else se.tail += r.stderr;
 }

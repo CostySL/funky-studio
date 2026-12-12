@@ -37,6 +37,7 @@ Electron 33 + React 18 + TypeScript + Vite, native ffmpeg. No cloud, no subscrip
 - Export: GPU auto-detect (NVENC / AMF / libx264), presets, proxies for smooth preview.
 - Recording page (0.11): whole screen / one window / drawn area, 30–360 fps, 720p–4K, size estimate and recommendation, sound modes (computer / mic / both / none), global shortcuts (Ctrl+Shift+R/P/S defaults), countdown and red dot hidden from capture, 5-second test. Output `Recording{N}_{dd-mm-yyyy}_{HHhMM}_{res}_{fps}fps.mp4` in `recordings`.
   - Picture: ffmpeg `ddagrab` (GPU capture) → hardware H.264, written as fragmented MP4 pieces. Pause ends a piece; stop joins pieces without re-encoding.
+  - 0.12.0: sync = picture and sound are stopped together, each piece's real lengths are measured (`recording-sync.log` in `%APPDATA%\Vid Editor`), the sound is trimmed/delayed by the difference. Brightness boost (Off/Low/Medium/High = gamma 1/1.25/1.6/2.2, default Low) is a `lutyuv` curve on the normal path; on the GPU path (>60 fps) it is applied at stop by re-encoding with the hardware encoder. >120 fps uses lighter NVENC/AMF modes. Not yet verified on real hardware.
   - Sound: recorded in the editor window (WebAudio + MediaRecorder; system sound via Electron loopback of the Windows default output), sent to main in chunks, muxed with each piece.
   - Overlays are click-through windows loaded from the same page by hash (`#rec-region`, `#rec-countdown`, `#rec-dot`).
 
