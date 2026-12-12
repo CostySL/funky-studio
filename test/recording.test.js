@@ -50,7 +50,10 @@ const key = (code, o = {}) => R.acceleratorFrom({ key: '', code, ctrlKey: false,
 ok(key('KeyR', { ctrlKey: true, shiftKey: true }) === 'Control+Shift+R', 'Ctrl+Shift+R');
 ok(key('F9') === 'F9' && R.validAccelerator('F9'), 'a function key alone is allowed');
 ok(key('ShiftLeft', { shiftKey: true }) === null, 'a modifier alone is not a shortcut');
-ok(!R.validAccelerator('R'), 'a plain letter alone is refused, it would fire while typing');
+ok(R.validAccelerator('R') && R.validAccelerator('Space') && R.validAccelerator('num5') && R.validAccelerator('Control+R'), 'single keys, with or without Ctrl/Alt/Shift, are allowed');
+ok(!R.validAccelerator('Shift') && !R.validAccelerator('Control+Shift') && !R.validAccelerator(''), 'a modifier alone is still refused');
+ok(key('KeyR') === 'R' && key('Space') === 'Space' && key('Numpad5') === 'num5' && key('Pause') === 'Pause', 'single key presses become shortcuts');
+ok(R.isTypingKey('R') && R.isTypingKey('Space') && !R.isTypingKey('F9') && !R.isTypingKey('Pause') && !R.isTypingKey('Control+R'), 'typing keys are flagged, function keys and combinations are not');
 ok(R.acceleratorText('Control+Shift+R') === 'Ctrl + Shift + R', 'friendly shortcut text');
 
 // ---- monitors

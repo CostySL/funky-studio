@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RecInfo, RecTestResult, RecWindow, Settings } from '../../shared/types';
 import {
-  IDLE_STATE, REC_FPS, REC_HEIGHTS, REC_LEVELS, RecAudio, RecKeys, RecMode, RecState, RecordingSettings, acceleratorFrom, acceleratorText,
+  IDLE_STATE, REC_FPS, REC_HEIGHTS, REC_LEVELS, RecAudio, RecKeys, RecMode, RecState, RecordingSettings, acceleratorFrom, acceleratorText, isTypingKey,
   allowedFps, allowedHeights, estimateSize, minutesLeft, outputSize, recommendRec, resolutionLabel, sizeText, timerText, validAccelerator,
 } from '../../shared/recording';
 import { formatBytes } from '../format';
@@ -249,10 +249,11 @@ export default function RecordingView({ settings, onSave }: Props) {
 
       <section className="card">
         <div className="card-head"><h2>Shortcut keys</h2></div>
-        <p className="muted small">Click a box, then press the keys you want. They work from inside a game too.</p>
+        <p className="muted small">Click a box, then press the key you want: one key on its own, or with Ctrl, Alt or Shift. They work from inside a game too.</p>
         <KeyField label="Start recording" value={rec.keys.start} onChange={a => setKey('start', a)} />
         <KeyField label="Pause / resume" value={rec.keys.pause} onChange={a => setKey('pause', a)} />
         <KeyField label="Stop and save" value={rec.keys.stop} onChange={a => setKey('stop', a)} />
+        {Object.values(rec.keys).some(isTypingKey) && <p className="note warn">A single letter, number or space key stops working for typing in every program while this app is open. Function keys (F8, F9…), Pause or a combination such as Ctrl + R avoid that.</p>}
         {keyNote && <p className="note warn">{keyNote}</p>}
       </section>
 

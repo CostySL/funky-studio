@@ -282,8 +282,10 @@ export function acceleratorFrom(e: { key: string; code: string; ctrlKey: boolean
   if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
   else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);
   else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(e.code)) key = e.code;
+  else if (/^Numpad[0-9]$/.test(e.code)) key = 'num' + e.code.slice(6);
+  else if (/^Numpad(Add|Subtract|Multiply|Divide|Decimal)$/.test(e.code)) key = 'num' + e.code.slice(6).toLowerCase();
   else {
-    const map: Record<string, string> = { Space: 'Space', Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Backquote: '`', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backslash: '\\' };
+    const map: Record<string, string> = { Space: 'Space', Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace', Pause: 'Pause', ScrollLock: 'Scrolllock', PrintScreen: 'PrintScreen', Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Backquote: '`', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backslash: '\\' };
     key = map[e.code] ?? '';
   }
   if (!key) return null;
@@ -299,11 +301,13 @@ export function acceleratorFrom(e: { key: string; code: string; ctrlKey: boolean
 export const acceleratorText = (a: string): string => a.replace(/Control/g, 'Ctrl').replace(/Super/g, 'Win').replace(/\+/g, ' + ');
 
 export const isFunctionKey = (a: string): boolean => /^F([1-9]|1[0-9]|2[0-4])$/.test(a);
+/** Any key is fine, alone or with Ctrl, Alt, Shift or Win. Only a bare modifier is refused. */
 export const validAccelerator = (a: string): boolean => {
-  const parts = a.split('+');
-  const key = parts[parts.length - 1];
-  return !!key && !MODS.includes(key) && (parts.length > 1 || isFunctionKey(a));
+  const key = a.split('+').pop() ?? '';
+  return !!key && !MODS.includes(key);
 };
+/** A key pressed on its own that you also type with (letters, digits, space...). Function keys, Pause and so on are safe. */
+export const isTypingKey = (a: string): boolean => !a.includes('+') && !isFunctionKey(a) && !/^(Pause|Scrolllock|PrintScreen|Insert|Home|End|PageUp|PageDown|num.+)$/i.test(a);
 
 // ---------- DXGI output order ----------
 
