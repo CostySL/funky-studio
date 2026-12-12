@@ -31,6 +31,7 @@ interface Session {
   backend: 'ddagrab' | 'gdigrab';
   gpu: boolean;
   fmt8: boolean;
+  hevc: boolean;
   display: DisplayInfo;
   rect: { x: number; y: number; w: number; h: number } | null;
   outW: number; outH: number; fps: number; mbps: number;
@@ -102,6 +103,11 @@ let fmtKnown: boolean | null = null;
 async function hasOutputFmt(ffmpeg: string): Promise<boolean> {
   if (fmtKnown === null) fmtKnown = /output_fmt/.test((await run(ffmpeg, ['-hide_banner', '-h', 'filter=ddagrab'], 15_000)).stdout);
   return fmtKnown;
+}
+let encodersKnown: string | null = null;
+async function hasEncoderName(ffmpeg: string, name: string): Promise<boolean> {
+  if (encodersKnown === null) encodersKnown = (await run(ffmpeg, ['-hide_banner', '-encoders'], 15_000)).stdout;
+  return new RegExp(`\\b${name}\\b`).test(encodersKnown);
 }
 const hasDdagrab = (ffmpeg: string): Promise<boolean> => hasFilter(ffmpeg, 'ddagrab');
 /** Resizing on the graphics card is what makes 144 and 240 fps possible; older ffmpeg builds lack it. */
@@ -225,12 +231,17 @@ type RecRegionResult = RecRegion | null;
 
 // ---------- ffmpeg pieces ----------
 
+/** On the graphics-card path the brightening happens afterwards by encoding again, so the first pass is made richer to lose less. */
+function captureMbps(se: Session): number {
+  return se.gpu && brightGamma(se.s.brightness) > 1 ? Math.min(200, Math.round(se.mbps * 1.5 * 10) / 10) : se.mbps;
+}
+
 function startPiece(se: Session): void {
   se.seg += 1;
   const video = path.join(se.tmp, `seg${se.seg}.mp4`);
   const args = captureArgs({
     backend: se.backend, outputIdx: guessOutputIndex(listDisplays(), se.display.id, se.s.outputShift), display: se.display, rect: se.rect,
-    fps: se.fps, cursor: se.s.cursor, outW: se.outW, outH: se.outH, mbps: se.mbps, encoder: se.encoder, out: video, gpu: se.gpu, fmt8: se.fmt8, bright: brightGamma(se.s.brightness),
+    fps: se.fps, cursor: se.s.cursor, outW: se.outW, outH: se.outH, mbps: captureMbps(se), encoder: se.encoder, out: video, gpu: se.gpu, fmt8: se.fmt8, hevc: se.hevc, bright: brightGamma(se.s.brightness),
   });
   const p = spawn(se.ffmpeg, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   se.proc = p; se.tail = ''; se.segStart = 0; se.audioOn = false;
@@ -260,6 +271,12 @@ async function failEarly(se: Session, code: number): Promise<void> {
   // ffmpeg ended by itself while we were recording: the fast reader failed, or the disk is full.
   if (se.fmt8 && se.segStart === 0 && /output_fmt|Option not found|Unrecognized option/i.test(se.tail)) {
     se.fmt8 = false; startPiece(se); return;
+  }
+  if (se.hevc && se.segStart === 0) {
+    se.hevc = false; se.mbps = bitrateMbps(se.outW, se.outH, se.fps, se.s.level, false);
+    setState({ warning: 'H.265 did not start on this graphics card, so H.264 is used.' });
+    startPiece(se);
+    return;
   }
   if (se.gpu && se.segStart === 0) {
     se.gpu = false;                                         // first try the same reader without the graphics-card resize
@@ -310,7 +327,7 @@ async function endPiece(se: Session): Promise<void> {
   // On the graphics-card path the picture cannot be brightened while recording, so it is done here (hardware encoder, quick).
   const gamma = se.gpu ? brightGamma(se.s.brightness) : 1;
   if (gamma > 1) setState({ message: 'Finishing: brightening the picture…' });
-  let r = await run(se.ffmpeg, muxArgs(video, sound, m, se.s.syncMs, { lead, gamma, encoder: se.encoder, mbps: se.mbps, fps: se.fps }), 1_800_000);
+  let r = await run(se.ffmpeg, muxArgs(video, sound, m, se.s.syncMs, { lead, gamma, encoder: se.encoder, mbps: se.mbps, fps: se.fps, hevc: se.hevc }), 1_800_000);
   if (!r.ok && gamma > 1) {                                  // hardware encoder refused: keep the recording, just without the boost
     se.tail += r.stderr;
     r = await run(se.ffmpeg, muxArgs(video, sound, m, se.s.syncMs, { lead }), 300_000);
@@ -397,7 +414,9 @@ export async function startRecording(): Promise<RecState> {
   if (!allowedFps(display.hz).includes(fps)) { fps = allowedFps(display.hz).slice(-1)[0]; warnings.push(`Your screen refreshes ${Math.round(display.hz)} times a second, so the recording uses ${fps} fps.`); }
   if (encoder === 'libx264' && (height > 1080 || fps > 60)) { height = Math.min(height, 1080); fps = Math.min(fps, 60); warnings.push('No graphics-card encoder was found, so the recording is limited to 1080p and 60 fps to keep your computer responsive.'); }
   const size = outputSize(srcW, srcH, height);
-  const mbps = bitrateMbps(size.w, size.h, fps, s.level);
+  let hevc = s.codec === 'h265' && encoder !== 'libx264';
+  if (hevc && !(await hasEncoderName(f.ffmpeg, encoder === 'h264_nvenc' ? 'hevc_nvenc' : 'hevc_amf'))) { hevc = false; warnings.push('This ffmpeg has no H.265 encoder for your graphics card, so H.264 is used.'); }
+  const mbps = bitrateMbps(size.w, size.h, fps, s.level, hevc);
 
   const need = (mbps / 8) * 60 * 1e6;                       // one minute
   if (freeBytes(s.dir) < need * 2) { setState({ message: 'Less than two minutes of free space is left in the recordings folder. Free some space or pick another folder.' }); return state; }
@@ -412,7 +431,7 @@ export async function startRecording(): Promise<RecState> {
 
   const gpu = fps > 60 && backend === 'ddagrab' && encoder !== 'libx264' && (await hasGpuScale(f.ffmpeg));   // up to 60 fps the colour-exact path is fast enough
   const fmt8 = backend === 'ddagrab' && (await hasOutputFmt(f.ffmpeg));
-  cur = { s, ffmpeg: f.ffmpeg, encoder, backend, gpu, fmt8, display, rect, outW: size.w, outH: size.h, fps, mbps, tmp, out, pieces: [], seg: 0, proc: null, procDone: null, segStart: 0, doneMs: 0, audioOn: false, audioFile: null, audioStream: null, timer: null, tail: '', stopping: false };
+  cur = { s, ffmpeg: f.ffmpeg, encoder, backend, gpu, fmt8, hevc, display, rect, outW: size.w, outH: size.h, fps, mbps, tmp, out, pieces: [], seg: 0, proc: null, procDone: null, segStart: 0, doneMs: 0, audioOn: false, audioFile: null, audioStream: null, timer: null, tail: '', stopping: false };
   droppedBefore = 0;
   setState({ ...IDLE_STATE, phase: 'countdown', display: display.id, countdown: s.countdown, warning: warnings.join(' ') || null, info: `${size.w}×${size.h} · ${fps} fps` });
 

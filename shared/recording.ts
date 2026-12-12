@@ -5,6 +5,7 @@ import type { EncoderId } from './types';
 export type RecMode = 'screen' | 'window' | 'region';
 export type RecAudio = 'none' | 'system' | 'mic' | 'both';
 export type RecLevel = 'standard' | 'high' | 'veryhigh';
+export type RecCodec = 'h264' | 'h265';
 export type RecBright = 'off' | 'low' | 'medium' | 'high';
 
 export interface RecKeys { start: string; pause: string; stop: string }
@@ -28,6 +29,7 @@ export interface RecordingSettings {
   countdown: number;         // seconds, 0..5
   minimize: boolean;         // minimise the editor while recording
   addToMedia: boolean;       // also put the finished file in the Media list
+  codec: RecCodec;           // H.264 plays everywhere; H.265 is sharper at the same size (graphics-card encoders only)
   brightness: RecBright;     // lifts dark recordings (gamma boost on the picture)
   syncMs: number;            // nudge the sound later (+) or earlier (-) against the picture
   outputShift: number;       // fixes "wrong monitor" on multi-monitor setups
@@ -47,7 +49,7 @@ export function defaultRecording(dir: string): RecordingSettings {
   return {
     dir, mode: 'screen', display: 0, windowTitle: '', region: null, fps: 60, height: 1080, level: 'high',
     audio: 'system', micId: '', systemGain: 1, micGain: 1, cursor: true, countdown: 3, minimize: true,
-    addToMedia: false, brightness: 'low', syncMs: 0, outputShift: 0, keys: { ...DEFAULT_KEYS },
+    addToMedia: false, codec: 'h264', brightness: 'low', syncMs: 0, outputShift: 0, keys: { ...DEFAULT_KEYS },
   };
 }
 
@@ -68,6 +70,7 @@ export function sanitizeRecording(raw: unknown, dir: string): RecordingSettings 
     fps: REC_FPS.includes(r.fps as number) ? (r.fps as number) : d.fps,
     height: REC_HEIGHTS.includes(r.height as number) ? (r.height as number) : d.height,
     level: (['standard', 'high', 'veryhigh'] as const).includes(r.level as RecLevel) ? (r.level as RecLevel) : d.level,
+    codec: r.codec === 'h265' ? 'h265' : 'h264',
     brightness: (['off', 'low', 'medium', 'high'] as const).includes(r.brightness as RecBright) ? (r.brightness as RecBright) : d.brightness,
     audio: (['none', 'system', 'mic', 'both'] as const).includes(r.audio as RecAudio) ? (r.audio as RecAudio) : d.audio,
     micId: typeof r.micId === 'string' ? r.micId : '',
@@ -116,16 +119,17 @@ export function allowedFps(hz: number): number[] {
 
 const BPP: Record<RecLevel, number> = { standard: 0.06, high: 0.10, veryhigh: 0.16 };   // bits per pixel, H.264 on game footage
 
-export function bitrateMbps(w: number, h: number, fps: number, level: RecLevel): number {
-  const raw = (w * h * fps * BPP[level]) / 1e6;
+export const HEVC_FACTOR = 0.7;   // H.265 looks the same as H.264 at about 70% of the bitrate
+export function bitrateMbps(w: number, h: number, fps: number, level: RecLevel, hevc = false): number {
+  const raw = (w * h * fps * BPP[level] * (hevc ? HEVC_FACTOR : 1)) / 1e6;
   return Math.round(Math.min(200, Math.max(4, raw)) * 10) / 10;
 }
 
 export const mbPerMinute = (mbps: number): number => Math.round((mbps * 60) / 8);
 
 export interface SizeEstimate { mbps: number; mbPerMin: number; gbPer10Min: number }
-export function estimateSize(w: number, h: number, fps: number, level: RecLevel): SizeEstimate {
-  const mbps = bitrateMbps(w, h, fps, level);
+export function estimateSize(w: number, h: number, fps: number, level: RecLevel, hevc = false): SizeEstimate {
+  const mbps = bitrateMbps(w, h, fps, level, hevc);
   const mbPerMin = mbPerMinute(mbps);
   return { mbps, mbPerMin, gbPer10Min: Math.round((mbPerMin * 10) / 100) / 10 };
 }
@@ -235,15 +239,23 @@ export function soundLead(videoSec: number, audioSec: number): number {
 
 const f = (n: number): string => (Math.round(n * 1000) / 1000).toString();
 
-/** hwFrames: the picture is still on the graphics card (d3d11), so no pixel format may be forced. */
-export function recEncoderArgs(enc: EncoderId, mbps: number, fps: number, hwFrames = false): string[] {
+/**
+ * hwFrames: the picture is still on the graphics card (d3d11), so no pixel format may be forced.
+ * final: a second, careful pass (used when brightening afterwards), so it can take its time and use a slower, sharper mode.
+ */
+export function recEncoderArgs(enc: EncoderId, mbps: number, fps: number, hwFrames = false, o: { hevc?: boolean; final?: boolean } = {}): string[] {
   const b = `${f(mbps)}M`, mr = `${f(mbps * 1.5)}M`, buf = `${f(mbps * 2)}M`, g = String(Math.max(2, Math.round(fps * 2)));
   const px = hwFrames ? [] : ['-pix_fmt', 'yuv420p'];
-  const fast = fps > 120;   // very high frame rates: a lighter encoder mode so the card keeps up while a game is running
+  const fast = fps > 120 && !o.final;   // very high frame rates: a lighter encoder mode so the card keeps up while a game is running
+  const hw = enc === 'h264_nvenc' || enc === 'h264_amf';
+  if (o.hevc && hw) {
+    if (enc === 'h264_nvenc') return ['-c:v', 'hevc_nvenc', '-preset', o.final ? 'p5' : fast ? 'p2' : 'p4', ...(fast ? ['-bf', '0'] : []), '-spatial_aq', '1', '-rc', 'vbr', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'main', '-tag:v', 'hvc1', ...px];
+    return ['-c:v', 'hevc_amf', '-quality', o.final ? 'quality' : fast ? 'speed' : 'balanced', '-rc', 'vbr_peak', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'main', '-tag:v', 'hvc1', ...px];
+  }
   switch (enc) {
-    case 'h264_nvenc': return ['-c:v', 'h264_nvenc', '-preset', fast ? 'p2' : 'p4', ...(fast ? ['-bf', '0'] : []), '-rc', 'vbr', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
-    case 'h264_amf': return ['-c:v', 'h264_amf', '-quality', fast ? 'speed' : 'balanced', '-rc', 'vbr_peak', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
-    default: return ['-c:v', 'libx264', '-preset', 'veryfast', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', '-pix_fmt', 'yuv420p'];
+    case 'h264_nvenc': return ['-c:v', 'h264_nvenc', '-preset', o.final ? 'p5' : fast ? 'p2' : 'p4', ...(fast ? ['-bf', '0'] : []), '-spatial_aq', '1', '-rc', 'vbr', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
+    case 'h264_amf': return ['-c:v', 'h264_amf', '-quality', o.final ? 'quality' : fast ? 'speed' : 'balanced', '-rc', 'vbr_peak', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', ...px];
+    default: return ['-c:v', 'libx264', '-preset', o.final ? 'medium' : 'veryfast', '-b:v', b, '-maxrate', mr, '-bufsize', buf, '-g', g, '-profile:v', 'high', '-pix_fmt', 'yuv420p'];
   }
 }
 
@@ -261,6 +273,7 @@ export interface CaptureJob {
   encoder: EncoderId;
   out: string;
   fmt8?: boolean;               // ask Windows for ordinary 8-bit colour (otherwise it may hand over linear 16-bit, which turns dark)
+  hevc?: boolean;               // H.265 instead of H.264 (graphics-card encoders)
   bright?: number;              // gamma boost (1 = none); applied here on the normal path, afterwards on the graphics-card path
   gpu?: boolean;                // resize and convert on the graphics card (ddagrab + scale_d3d11 + hardware encoder)
 }
@@ -293,7 +306,7 @@ export function captureArgs(j: CaptureJob, override?: { input: string[]; filter:
     '-hide_banner', '-y', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
     ...c.input,
     '-vf', c.filter,
-    ...recEncoderArgs(j.encoder, j.mbps, j.fps, !!j.gpu && j.backend === 'ddagrab' && !override),
+    ...recEncoderArgs(j.encoder, j.mbps, j.fps, !!j.gpu && j.backend === 'ddagrab' && !override, { hevc: j.hevc }),
     '-r', String(j.fps), '-fps_mode', 'cfr',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     '-an', '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
@@ -304,13 +317,13 @@ export function captureArgs(j: CaptureJob, override?: { input: string[]; filter:
 export interface MuxOpts {
   lead?: number;      // seconds the sound started before the picture (negative: after)
   gamma?: number;     // brighten the picture now (re-encodes it); used when the picture was captured on the graphics card
-  encoder?: EncoderId; mbps?: number; fps?: number;
+  encoder?: EncoderId; mbps?: number; fps?: number; hevc?: boolean;
 }
 
 /** Joins one piece of picture with its sound (if any), lining the sound up with the picture. */
 export function muxArgs(video: string, audio: string | null, out: string, syncMs = 0, o: MuxOpts = {}): string[] {
   const bf = brightFilter(o.gamma ?? 1);
-  const v = bf ? ['-vf', bf, ...recEncoderArgs(o.encoder ?? 'libx264', o.mbps ?? 20, o.fps ?? 60), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'] : ['-c:v', 'copy'];
+  const v = bf ? ['-vf', bf, ...recEncoderArgs(o.encoder ?? 'libx264', o.mbps ?? 20, o.fps ?? 60, false, { hevc: o.hevc, final: true }), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'] : ['-c:v', 'copy'];
   if (!audio) return ['-hide_banner', '-y', '-loglevel', 'error', '-i', video, '-map', '0:v:0', ...v, '-movflags', '+faststart', out];
   const net = syncMs / 1000 - (o.lead ?? 0);           // + : sound later, - : sound earlier
   // Late sound gets real silence in front (a start-time note in the file is ignored by some players); early sound is cut.

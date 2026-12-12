@@ -163,4 +163,12 @@ ok(R.muxArgs('v', 'a', 'o', 0, { lead: 0.8 }).join(' ').includes('-ss 0.8 -i a')
   ok(probe(bm).streams.some(s => s.codec_name === 'h264') && Math.abs(Number(probe(bm).format.duration) - 3) < 0.3, 'brightening afterwards still gives a normal H.264 file');
 }
 ok(R.recEncoderArgs('h264_nvenc', 50, 240).includes('p2') && R.recEncoderArgs('h264_nvenc', 50, 60).includes('p4'), 'very high frame rates use a lighter encoder mode');
+ok(R.sanitizeRecording({}, 'X').codec === 'h264' && R.sanitizeRecording({ codec: 'h265' }, 'X').codec === 'h265' && R.sanitizeRecording({ codec: 'x' }, 'X').codec === 'h264', 'video format setting: H.264 by default');
+ok(Math.abs(R.bitrateMbps(2304, 1440, 240, 'high', true) / R.bitrateMbps(2304, 1440, 240, 'high') - 0.7) < 0.02, 'H.265 uses about 70% of the H.264 bitrate');
+{
+  const h = R.recEncoderArgs('h264_nvenc', 50, 144, false, { hevc: true }).join(' ');
+  ok(h.includes('hevc_nvenc') && h.includes('-tag:v hvc1') && R.recEncoderArgs('h264_amf', 50, 60, true, { hevc: true }).join(' ').includes('hevc_amf'), 'H.265 uses the HEVC encoder and an MP4-friendly tag');
+  ok(R.recEncoderArgs('libx264', 50, 60, false, { hevc: true }).includes('libx264'), 'H.265 is ignored without a graphics-card encoder');
+  ok(R.recEncoderArgs('h264_nvenc', 50, 240, false, { final: true }).includes('p5') && R.recEncoderArgs('h264_nvenc', 50, 240).includes('-spatial_aq'), 'the second (brightening) pass uses the sharper mode');
+}
 console.log('recording tests passed');

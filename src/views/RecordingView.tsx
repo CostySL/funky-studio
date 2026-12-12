@@ -100,7 +100,8 @@ export default function RecordingView({ settings, onSave }: Props) {
   const heightShown = okH.includes(rec.height) ? rec.height : okH[okH.length - 1];
   const fpsShown = okFps.includes(rec.fps) ? rec.fps : okFps[okFps.length - 1];
   const size = outputSize(src.w, src.h, heightShown);
-  const est = useMemo(() => estimateSize(size.w, size.h, fpsShown, rec.level), [size.w, size.h, fpsShown, rec.level]);
+  const hevcOn = rec.codec === 'h265' && !!info?.hardwareEncoder;
+  const est = useMemo(() => estimateSize(size.w, size.h, fpsShown, rec.level, hevcOn), [size.w, size.h, fpsShown, rec.level, hevcOn]);
   const left = info ? minutesLeft(info.freeBytes, est) : 0;
   const recommended = display ? recommendRec(display.h, display.hz, info?.encoder ?? null) : null;
   const busy = state.phase !== 'idle';
@@ -209,9 +210,17 @@ export default function RecordingView({ settings, onSave }: Props) {
         </div>
         <div className="opt-label">Quality</div>
         <div className="seg rec-seg">{REC_LEVELS.map(l => <button key={l.v} className={rec.level === l.v ? 'on' : ''} title={l.hint} onClick={() => set({ level: l.v })}>{l.label}</button>)}</div>
+        {info?.hardwareEncoder && (<>
+          <div className="opt-label">Video format</div>
+          <div className="seg rec-seg">
+            <button className={rec.codec === 'h264' ? 'on' : ''} title="Plays everywhere." onClick={() => set({ codec: 'h264' })}>H.264</button>
+            <button className={rec.codec === 'h265' ? 'on' : ''} title="Sharper at the same file size." onClick={() => set({ codec: 'h265' })}>H.265</button>
+          </div>
+          <p className="note">{rec.codec === 'h265' ? 'H.265 looks as good as H.264 with about 30% smaller files. Some older players and editors need a free add-on from Windows to open it.' : 'H.264 plays everywhere. H.265 gives the same sharpness in smaller files.'}</p>
+        </>)}
         <div className="opt-label">Brightness boost</div>
         <div className="seg rec-seg">{REC_BRIGHT.map(b => <button key={b.v} className={rec.brightness === b.v ? 'on' : ''} title={b.hint} onClick={() => set({ brightness: b.v })}>{b.label}</button>)}</div>
-        <p className="note">{REC_BRIGHT.find(b => b.v === rec.brightness)?.hint} Above 60 fps the boost is applied when you stop, so saving takes a little longer.</p>
+        <p className="note">{REC_BRIGHT.find(b => b.v === rec.brightness)?.hint} Above 60 fps the boost is applied when you stop, so saving takes longer and some sharpness is lost. Off or Low keeps it sharpest.</p>
         <div className="estimate">
           <div><b>{size.w}×{size.h}</b> at {fpsShown} fps · about {est.mbps} Mbit/s</div>
           <div>{sizeText(est)}</div>
