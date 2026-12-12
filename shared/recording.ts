@@ -313,8 +313,10 @@ export function muxArgs(video: string, audio: string | null, out: string, syncMs
   const v = bf ? ['-vf', bf, ...recEncoderArgs(o.encoder ?? 'libx264', o.mbps ?? 20, o.fps ?? 60), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'] : ['-c:v', 'copy'];
   if (!audio) return ['-hide_banner', '-y', '-loglevel', 'error', '-i', video, '-map', '0:v:0', ...v, '-movflags', '+faststart', out];
   const net = syncMs / 1000 - (o.lead ?? 0);           // + : sound later, - : sound earlier
-  const shift = net > 0.001 ? ['-itsoffset', f(net)] : net < -0.001 ? ['-ss', f(-net)] : [];
-  return ['-hide_banner', '-y', '-loglevel', 'error', '-i', video, ...shift, '-i', audio, '-map', '0:v:0', '-map', '1:a:0', ...v, '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out];
+  // Late sound gets real silence in front (a start-time note in the file is ignored by some players); early sound is cut.
+  const trim = net < -0.001 ? ['-ss', f(-net)] : [];
+  const pad = net > 0.001 ? ['-af', `adelay=${Math.round(net * 1000)}:all=1`] : [];
+  return ['-hide_banner', '-y', '-loglevel', 'error', '-i', video, ...trim, '-i', audio, ...pad, '-map', '0:v:0', '-map', '1:a:0', ...v, '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out];
 }
 
 /** Joins the pieces (made by pausing) into the final file without re-encoding. */

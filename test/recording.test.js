@@ -126,7 +126,7 @@ ok(!probe(vOut).streams.some(s => s.codec_type === 'audio'), 'no-sound recording
 // the sound nudge really moves the sound
 run(R.muxArgs(path.join(dir, 's1.mp4'), path.join(dir, 's1.webm'), path.join(dir, 'nudge.mp4'), 300));
 const aStart = Number(probe(path.join(dir, 'nudge.mp4')).streams.find(s => s.codec_type === 'audio').start_time);
-ok(aStart > 0.2, 'a positive sound offset delays the sound');
+ok(aStart < 0.05, 'a positive sound offset delays the sound with real silence, not a start-time note');
 ok(R.concatList(["C:\\a b\\it's.mp4"]).includes("it'\\''s.mp4") && R.concatList(['C:\\x.mp4']).includes('C:/x.mp4'), 'apostrophes and backslashes are escaped in the join list');
 
 // ---- brightness boost and sound alignment
@@ -145,7 +145,7 @@ ok(R.brightFilter(1) === '' && R.brightFilter(1.6).startsWith('lutyuv=') && R.br
 }
 ok(R.lastTimeSec('x time=00:00:01.00 y\rframe=3 time=00:01:02.50 bitrate=') === 62.5 && R.lastTimeSec('none') === 0, 'reads the length ffmpeg reports');
 ok(R.soundLead(10, 10.8) === 0.8 && R.soundLead(10, 9.5) === -0.5 && R.soundLead(10, 40) === 0 && R.soundLead(0, 5) === 0, 'sound head start is the difference in length (silly values ignored)');
-ok(R.muxArgs('v', 'a', 'o', 0, { lead: 0.8 }).join(' ').includes('-ss 0.8 -i a') && R.muxArgs('v', 'a', 'o', 0, { lead: -0.5 }).join(' ').includes('-itsoffset 0.5 -i a'), 'sound that started early is trimmed, late is delayed');
+ok(R.muxArgs('v', 'a', 'o', 0, { lead: 0.8 }).join(' ').includes('-ss 0.8 -i a') && R.muxArgs('v', 'a', 'o', 0, { lead: -0.5 }).join(' ').includes('adelay=500:all=1') && !R.muxArgs('v', 'a', 'o', 0, { lead: -0.5 }).includes('-itsoffset'), 'sound that started early is trimmed, late gets silence in front');
 {
   // a sound that started 0.8 s before the picture: after aligning, both end together and the sound starts in step
   const v = path.join(dir, 'al.mp4'), a = path.join(dir, 'al.webm'), m = path.join(dir, 'al-m.mp4');

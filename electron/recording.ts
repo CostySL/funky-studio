@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   IDLE_STATE, RecKeys, RecRegion, RecState, RecordingSettings, allowedFps, allowedHeights, bitrateMbps, captureArgs, concatArgs, concatList,
-  brightGamma, guessOutputIndex, lastTimeSec, muxArgs, soundLead, vkFor, nextRecordingNumber, outputSize, recordingName, resolutionLabel, validAccelerator,
+  brightGamma, guessOutputIndex, lastTimeSec, muxArgs, soundLead, vkFor, nextRecordingNumber, outputSize, recordingName, validAccelerator,
 } from '../shared/recording';
 import type { DisplayInfo } from '../shared/recording';
 import type { EncoderId, RecInfo, RecTestResult, RecWindow, SystemScan } from '../shared/types';
@@ -406,7 +406,7 @@ export async function startRecording(): Promise<RecState> {
   try { fs.mkdirSync(tmp, { recursive: true }); } catch (e) { setState({ message: `Cannot write to the recordings folder: ${(e as Error).message}` }); return state; }
   const existing = fs.readdirSync(s.dir);
   const n = nextRecordingNumber(existing);
-  const out = path.join(s.dir, recordingName(n, new Date(), height, fps));
+  const out = path.join(s.dir, recordingName(n, new Date(), size.h, fps));
   const backend: 'ddagrab' | 'gdigrab' = (await hasDdagrab(f.ffmpeg)) ? 'ddagrab' : 'gdigrab';
   if (backend === 'gdigrab') { fps = Math.min(fps, 30); warnings.push('This ffmpeg has no fast screen reader (ddagrab), so the recording is limited to 30 fps. Reinstall ffmpeg on the System page.'); }
 
@@ -414,7 +414,7 @@ export async function startRecording(): Promise<RecState> {
   const fmt8 = backend === 'ddagrab' && (await hasOutputFmt(f.ffmpeg));
   cur = { s, ffmpeg: f.ffmpeg, encoder, backend, gpu, fmt8, display, rect, outW: size.w, outH: size.h, fps, mbps, tmp, out, pieces: [], seg: 0, proc: null, procDone: null, segStart: 0, doneMs: 0, audioOn: false, audioFile: null, audioStream: null, timer: null, tail: '', stopping: false };
   droppedBefore = 0;
-  setState({ ...IDLE_STATE, phase: 'countdown', display: display.id, countdown: s.countdown, warning: warnings.join(' ') || null, info: `${resolutionLabel(height).replace('4k', '4K')} · ${fps} fps` });
+  setState({ ...IDLE_STATE, phase: 'countdown', display: display.id, countdown: s.countdown, warning: warnings.join(' ') || null, info: `${size.w}×${size.h} · ${fps} fps` });
 
   const electronDisplay = screen.getAllDisplays().find(d => d.id === display.id) ?? screen.getPrimaryDisplay();
   if (s.countdown > 0) {
