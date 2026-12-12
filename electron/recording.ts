@@ -525,11 +525,11 @@ public static class K {
   static bool Dn(int v) { return (GetAsyncKeyState(v) & 0x8000) != 0; }
   public static void Run(string spec) {
     var items = spec.Split(';'); int n = items.Length;
-    var vk = new int[n]; var mod = new int[n]; var name = new string[n]; var was = new bool[n];
-    for (int i = 0; i < n; i++) { var p = items[i].Split(','); name[i] = p[0]; vk[i] = int.Parse(p[1]); mod[i] = int.Parse(p[2]); }
+    var vk = new int[n][]; var mod = new int[n]; var name = new string[n]; var was = new bool[n];
+    for (int i = 0; i < n; i++) { var p = items[i].Split(','); name[i] = p[0]; var vs = p[1].Split('|'); vk[i] = new int[vs.Length]; for (int j = 0; j < vs.Length; j++) vk[i][j] = int.Parse(vs[j]); mod[i] = int.Parse(p[2]); }
     while (true) {
       int m = (Dn(0x11) ? 1 : 0) | (Dn(0x12) ? 2 : 0) | (Dn(0x10) ? 4 : 0) | ((Dn(0x5B) || Dn(0x5C)) ? 8 : 0);
-      for (int i = 0; i < n; i++) { bool now = Dn(vk[i]) && m == mod[i]; if (now && !was[i]) Console.WriteLine(name[i]); was[i] = now; }
+      for (int i = 0; i < n; i++) { bool any = false; for (int j = 0; j < vk[i].Length; j++) if (Dn(vk[i][j])) any = true; bool now = any && m == mod[i]; if (now && !was[i]) Console.WriteLine(name[i]); was[i] = now; }
       Console.Out.Flush(); Thread.Sleep(15);
     }
   }
@@ -542,7 +542,7 @@ public static class K {
 function startHook(keys: RecKeys): void {
   stopHook();
   if (process.platform !== 'win32') return;
-  const spec = (['start', 'pause', 'stop'] as const).map(n => { const v = vkFor(keys[n]); return v ? `${n},${v.vk},${v.mods}` : null; }).filter(Boolean).join(';');
+  const spec = (['start', 'pause', 'stop'] as const).map(n => { const v = vkFor(keys[n]); return v ? `${n},${v.vks.join('|')},${v.mods}` : null; }).filter(Boolean).join(';');
   if (!spec) return;
   try {
     const f = path.join(require('os').tmpdir(), 'funky-keys.ps1');

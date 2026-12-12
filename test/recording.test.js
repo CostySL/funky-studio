@@ -57,7 +57,10 @@ ok(R.isTypingKey('R') && R.isTypingKey('Space') && !R.isTypingKey('F9') && !R.is
 ok(R.acceleratorText('Control+Shift+R') === 'Ctrl + Shift + R', 'friendly shortcut text');
 
 // ---- direct keyboard reading
-ok(JSON.stringify(R.vkFor('Control+Shift+R')) === JSON.stringify({ vk: 0x52, mods: 5 }) && R.vkFor('F9').vk === 0x78 && R.vkFor('[').vk === 0xDB && R.vkFor('\\').vk === 0xDC && R.vkFor(']').vk === 0xDD && R.vkFor('num5').vk === 0x65 && R.vkFor('Space').vk === 0x20 && R.vkFor('7').vk === 0x37, 'shortcuts map to Windows key codes');
+ok(R.vkFor('Control+Shift+R').vk === 0x52 && R.vkFor('Control+Shift+R').mods === 5 && R.vkFor('F9').vk === 0x78 && R.vkFor('[').vk === 0xDB && R.vkFor('\\').vk === 0xDC && R.vkFor(']').vk === 0xDD && R.vkFor('num5').vk === 0x65 && R.vkFor('Space').vk === 0x20 && R.vkFor('7').vk === 0x37, 'shortcuts map to Windows key codes');
+ok(R.vkFor('\\').vks.join() === '220,226' && R.vkFor('#').vk === 0xDE, 'backslash covers both the US and UK key');
+const pk = (code, k, o = {}) => R.acceleratorFrom({ key: k, code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...o });
+ok(pk('Backslash', '#') === '#' && pk('Backslash', '\\') === '\\' && pk('BracketLeft', '[') === '[', 'punctuation keys use the character they type, so UK and Irish layouts work');
 ok(R.vkFor('Nonsense+R') === null, 'unknown modifiers are refused');
 
 // ---- monitors

@@ -292,6 +292,8 @@ export function acceleratorFrom(e: { key: string; code: string; ctrlKey: boolean
     const map: Record<string, string> = { Space: 'Space', Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace', Pause: 'Pause', ScrollLock: 'Scrolllock', PrintScreen: 'PrintScreen', Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Backquote: '`', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backslash: '\\' };
     key = map[e.code] ?? '';
   }
+  // Punctuation sits on different keys on different layouts (UK/Irish vs US), so use the character the key really types.
+  if (/^(Minus|Equal|Comma|Period|Slash|Backquote|BracketLeft|BracketRight|Semicolon|Quote|Backslash|IntlBackslash|IntlRo)$/.test(e.code) && !e.shiftKey && e.key.length === 1) key = e.key;
   if (!key) return null;
   const mods: string[] = [];
   if (e.ctrlKey) mods.push('Control');
@@ -348,11 +350,11 @@ const VK_NAMED: Record<string, number> = {
   Space: 0x20, Enter: 0x0D, Tab: 0x09, Backspace: 0x08, Delete: 0x2E, Insert: 0x2D, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22,
   Up: 0x26, Down: 0x28, Left: 0x25, Right: 0x27, Pause: 0x13, Scrolllock: 0x91, PrintScreen: 0x2C,
   numadd: 0x6B, numsub: 0x6D, nummult: 0x6A, numdiv: 0x6F, numdec: 0x6E,
-  '-': 0xBD, '=': 0xBB, ',': 0xBC, '.': 0xBE, '/': 0xBF, '`': 0xC0, '[': 0xDB, '\\': 0xDC, ']': 0xDD, ';': 0xBA, "'": 0xDE,
+  '-': 0xBD, '=': 0xBB, ',': 0xBC, '.': 0xBE, '/': 0xBF, '`': 0xC0, '[': 0xDB, '\\': 0xDC, ']': 0xDD, ';': 0xBA, "'": 0xDE, '#': 0xDE,
 };
 
 /** Windows key code and required modifiers (1 Ctrl, 2 Alt, 4 Shift, 8 Win) for an accelerator, or null if unknown. */
-export function vkFor(accel: string): { vk: number; mods: number } | null {
+export function vkFor(accel: string): { vk: number; vks: number[]; mods: number } | null {
   const parts = accel.split('+');
   const key = parts.pop() ?? '';
   let mods = 0;
@@ -365,5 +367,8 @@ export function vkFor(accel: string): { vk: number; mods: number } | null {
   else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(key)) vk = 0x70 + Number(key.slice(1)) - 1;
   else if (/^num[0-9]$/.test(key)) vk = 0x60 + Number(key.slice(3));
   else vk = VK_NAMED[key];
-  return vk === undefined ? null : { vk, mods };
+  if (vk === undefined) return null;
+  // '\\' is two different keys on US and UK layouts; '#' is the key above Enter on UK layouts.
+  const vks = key === '\\' ? [0xDC, 0xE2] : [vk];
+  return { vk, vks, mods };
 }
