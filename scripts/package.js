@@ -38,13 +38,30 @@ process.on('exit', () => {
       return top !== '' && !KEEP.has(top);
     },
   };
+  // A copy of the app that is still open (or its recorder helper) keeps the release folder locked.
+  if (process.platform === 'win32') {
+    try { require('child_process').execSync('taskkill /F /IM "MrFreemans Funky Studio.exe"', { stdio: 'ignore' }); await new Promise(r => setTimeout(r, 1500)); } catch { /* it was not running */ }
+  }
+  const busy = e => /EBUSY|EPERM|ENOTEMPTY/.test(String(e && (e.code || e.message)));
+  const pack = async opts => {
+    try { return await packager(opts); } catch (e) {
+      if (!busy(e)) throw e;
+      console.warn('\nThe release folder is in use, trying again in a few seconds...');
+      await new Promise(r => setTimeout(r, 4000));
+      try { return await packager(opts); } catch (e2) {
+        if (busy(e2)) throw new Error('The release folder is locked by another program. Close MrFreeman\'s Funky Studio, close any File Explorer window that is open inside the "release" folder, then run this again. If it still fails, restart the computer once.');
+        throw e2;
+      }
+    }
+  };
   let paths;
   try {
-    paths = await packager({ ...options, icon: process.env.SKIP_ICON ? undefined : path.join(root, 'build', 'icon.ico') });
+    paths = await pack({ ...options, icon: process.env.SKIP_ICON ? undefined : path.join(root, 'build', 'icon.ico') });
   } catch (e) {
+    if (busy(e) || /locked by another program/.test(String(e.message))) throw e;
     // Putting the icon into the .exe needs a small download. If that fails, build without it rather than failing.
     console.warn('\nCould not add the icon (' + (e.message || e) + '). Building without it.');
-    paths = await packager(options);
+    paths = await pack(options);
   }
   finished = true;
   console.log('\nBuilt:', paths.join('\n       '));
